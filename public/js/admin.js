@@ -74,7 +74,7 @@
     render();
   }
 
-  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
+  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
 
   function render() {
     document.getElementById('pageTitle').textContent = TAB_TITLE();
@@ -83,6 +83,7 @@
     if (S.tab === 'inbox') renderInbox();
     if (S.tab === 'messages') renderMessages();
     if (S.tab === 'files') loadAllFiles();
+    if (S.tab === 'incoming') window.Incoming.show(S.clients, has('upload_files'));
     if (S.tab === 'admins') { loadAdmins().then(renderAdmins); }
     if (S.tab === 'settings') {
       const brandCard = document.getElementById('brandSettingsCard'); if (brandCard) brandCard.hidden = !has('settings');
@@ -98,6 +99,7 @@
       S.profile = await UI.api('/admin/profile');
       const owner = !!S.profile.is_owner;
       const adminsNav = document.getElementById('adminsNav'); if (adminsNav) adminsNav.hidden = !owner;
+      const incomingNav = document.getElementById('incomingNav'); if (incomingNav) incomingNav.hidden = !owner && !S.profile.permissions.includes('view_files');
       const messagesNav = document.getElementById('messagesNav'); if (messagesNav) messagesNav.hidden = !owner && !S.profile.permissions.includes('chat');
       const settingsNav = document.getElementById('settingsNav'); if (settingsNav) settingsNav.hidden = !owner && !S.profile.permissions.includes('settings') && !S.profile.permissions.includes('manage_groups');
       const canManageClients = owner || S.profile.permissions.includes('manage_clients');
