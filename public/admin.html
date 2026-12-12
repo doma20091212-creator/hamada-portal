@@ -133,12 +133,8 @@
       <section class="tab" id="tab-incoming" hidden>
         <form class="card inc-card inc-noprint" id="incForm">
           <h2 data-i18n="incoming_add">Record incoming</h2>
-          <div class="grid2">
-            <label class="field"><span data-i18n="taxpayer_name">Taxpayer name</span><input class="input" id="incName" list="incNames" maxlength="120" autocomplete="off" required></label>
-            <label class="field"><span data-i18n="received_date">Date received</span><input class="input" id="incDate" type="date" required></label>
-            <label class="field"><span data-i18n="incoming_subject">Received documents</span><input class="input" id="incSubject" maxlength="300" required></label>
-            <label class="field"><span data-i18n="incoming_notes">Notes</span><input class="input" id="incNotes" maxlength="500"></label>
-          </div>
+          <label class="field inc-date"><span data-i18n="received_date">Date received</span><input class="input" id="incDate" type="date" required></label>
+          <div id="incRows" class="inc-rows"></div>
           <datalist id="incNames"></datalist>
           <button class="btn primary" type="submit" id="incSave" data-i18n="incoming_save">Save entry</button>
         </form>
