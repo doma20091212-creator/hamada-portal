@@ -542,8 +542,13 @@ body.pf-open{overflow:hidden}
 .inc-card{padding:18px 20px;margin-block-end:16px}
 .inc-filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:0 14px}
 .inc-filters>*{min-width:0}
+.inc-date{max-width:240px}
+.inc-row{display:grid;grid-template-columns:2fr 2fr 2fr auto;gap:0 10px;align-items:center;margin-block-end:10px}
+.inc-row>*{min-width:0}
+.inc-row-actions{display:flex;gap:6px}
+.inc-row-actions .iconbtn{font-size:18px;line-height:1;width:34px;height:34px}
 .inc-print-head{display:none}
-@media (max-width:640px){.inc-filters{grid-template-columns:1fr}}
+@media (max-width:640px){.inc-filters{grid-template-columns:1fr}.inc-row{grid-template-columns:1fr;gap:8px;padding-block-end:10px;border-bottom:1px dashed var(--line,#ddd)}}
 @media print{
   body:has(#tab-incoming:not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
   body:has(#tab-incoming:not([hidden])){display:block;background:#fff}
