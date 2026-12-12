@@ -1369,6 +1369,107 @@ app.delete('/api/admin/client-groups/:id', requireAdmin, async (req,res)=>{
   await audit(req,'client_group_deleted','client_group',id,{}); res.json({ok:true});
 });
 
+/* ----------------------------- incoming register ----------------------------- */
+// A non-owner admin sees entries of the clients they can access, plus their own entries.
+const INCOMING_SCOPE = (p) => `(r.created_by=${p} OR r.client_id IN (SELECT client_id FROM admin_client_access WHERE admin_id=${p} AND starts_at <= NOW() AND (expires_at IS NULL OR expires_at > NOW())))`;
+const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+// Match names regardless of hamza / taa marbuta / alef maqsura spelling.
+const foldName = (expr) => `translate(lower(${expr}), 'أإآةى', 'اااهي')`;
+
+app.get('/api/admin/incoming', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'view_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const owner = await isOwner(db, req.user.id);
+  const where = [];
+  const params = [];
+  const add = (value) => `$${params.push(value)}`;
+  if (!owner) where.push(INCOMING_SCOPE(add(req.user.id)));
+  const name = U.sanitizeName(String(req.query.name || ''), 120);
+  if (name) where.push(`${foldName('r.taxpayer_name')} LIKE ${foldName(add('%' + name.replace(/[\\%_]/g, '\\$&') + '%'))}`);
+  for (const [key, op] of [['from', '>='], ['to', '<=']]) {
+    const day = String(req.query[key] || '');
+    if (!day) continue;
+    if (!isDay(day)) return res.status(400).json({ error: 'invalid_date' });
+    where.push(`r.received_date ${op} ${add(day)}::date`);
+  }
+  const rows = await db.all(`
+    SELECT r.id, r.taxpayer_name, to_char(r.received_date,'YYYY-MM-DD') AS received_date, r.subject, r.notes, r.created_by, u.name AS created_by_name
+    FROM incoming_register r LEFT JOIN users u ON u.id=r.created_by
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY r.received_date DESC, r.id DESC
+  `, params);
+  res.json({ entries: rows.map((r) => ({ ...r, can_delete: owner || r.created_by === req.user.id })) });
+});
+
+app.post('/api/admin/incoming', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'upload_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const body = req.body || {};
+  const name = U.sanitizeName(body.taxpayer_name, 120);
+  const subject = U.sanitizeName(body.subject, 300);
+  const notes = U.sanitizeName(body.notes, 500);
+  const day = String(body.received_date || '');
+  if (!name || !subject || !isDay(day)) return res.status(400).json({ error: 'invalid_incoming' });
+  // Link to a client account only when the name matches exactly one accessible client.
+  const matches = await db.all(`SELECT id FROM users WHERE role='client' AND (${foldName('name')}=${foldName('$1')} OR ${foldName('name_ar')}=${foldName('$1')})`, [name]);
+  const scope = await adminClientScope(req);
+  const clientId = matches.length === 1 && inScope(scope, [matches[0].id]) ? matches[0].id : null;
+  const row = await db.get(`INSERT INTO incoming_register(client_id,taxpayer_name,received_date,subject,notes,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [clientId, name, day, subject, notes, req.user.id]);
+  await audit(req, 'incoming_added', 'incoming', row.id, { taxpayer: name });
+  res.json({ ok: true, id: row.id });
+});
+
+app.delete('/api/admin/incoming/:id', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'upload_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const row = await db.get(`SELECT id, created_by, taxpayer_name FROM incoming_register WHERE id=$1`, [req.params.id]);
+  if (!row) return res.status(404).json({ error: 'not_found' });
+  if (row.created_by !== req.user.id && !(await isOwner(db, req.user.id))) return res.status(403).json({ error: 'permission_denied' });
+  await db.run(`DELETE FROM incoming_register WHERE id=$1`, [row.id]);
+  await audit(req, 'incoming_deleted', 'incoming', row.id, { taxpayer: row.taxpayer_name });
+  res.json({ ok: true });
+});
+
+/* ------------------------------ portal settings ------------------------------ */') + '%'))}`);
+  for (const [key, op] of [['from', '>='], ['to', '<=']]) {
+    const day = String(req.query[key] || '');
+    if (!day) continue;
+    if (!isDay(day)) return res.status(400).json({ error: 'invalid_date' });
+    where.push(`r.received_date ${op} ${add(day)}::date`);
+  }
+  const rows = await db.all(`
+    SELECT r.id, r.taxpayer_name, to_char(r.received_date,'YYYY-MM-DD') AS received_date, r.subject, r.notes, r.created_by, u.name AS created_by_name
+    FROM incoming_register r LEFT JOIN users u ON u.id=r.created_by
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY r.received_date DESC, r.id DESC
+  `, params);
+  res.json({ entries: rows.map((r) => ({ ...r, can_delete: owner || r.created_by === req.user.id })) });
+});
+
+app.post('/api/admin/incoming', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'upload_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const body = req.body || {};
+  const name = U.sanitizeName(body.taxpayer_name, 120);
+  const subject = U.sanitizeName(body.subject, 300);
+  const notes = U.sanitizeName(body.notes, 500);
+  const day = String(body.received_date || '');
+  if (!name || !subject || !isDay(day)) return res.status(400).json({ error: 'invalid_incoming' });
+  // Link to a client account only when the name matches exactly one accessible client.
+  const matches = await db.all(`SELECT id FROM users WHERE role='client' AND (${foldName('name')}=${foldName('$1')} OR ${foldName('name_ar')}=${foldName('$1')})`, [name]);
+  const scope = await adminClientScope(req);
+  const clientId = matches.length === 1 && inScope(scope, [matches[0].id]) ? matches[0].id : null;
+  const row = await db.get(`INSERT INTO incoming_register(client_id,taxpayer_name,received_date,subject,notes,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [clientId, name, day, subject, notes, req.user.id]);
+  await audit(req, 'incoming_added', 'incoming', row.id, { taxpayer: name });
+  res.json({ ok: true, id: row.id });
+});
+
+app.delete('/api/admin/incoming/:id', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'upload_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const row = await db.get(`SELECT id, created_by, taxpayer_name FROM incoming_register WHERE id=$1`, [req.params.id]);
+  if (!row) return res.status(404).json({ error: 'not_found' });
+  if (row.created_by !== req.user.id && !(await isOwner(db, req.user.id))) return res.status(403).json({ error: 'permission_denied' });
+  await db.run(`DELETE FROM incoming_register WHERE id=$1`, [row.id]);
+  await audit(req, 'incoming_deleted', 'incoming', row.id, { taxpayer: row.taxpayer_name });
+  res.json({ ok: true });
+});
+
 /* ------------------------------ portal settings ------------------------------ */
 app.get('/api/settings', requireAdmin, async (req,res)=>{
   if(!(await requirePermission(req,res,'settings')))return res.status(403).json({error:'permission_denied'}); const rows=await db.all(`SELECT key,value,updated_at FROM portal_settings WHERE key LIKE 'brand.%' ORDER BY key`); res.json({settings:Object.fromEntries(rows.map(r=>[r.key,r.value]))});
