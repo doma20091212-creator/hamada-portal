@@ -536,3 +536,18 @@ body.pf-open{overflow:hidden}
 .mv-sep{color:var(--gold);margin:0 2px}
 [dir=rtl] .mv-sep{transform:scaleX(-1);display:inline-block}
 [dir=rtl] .mv-node .mv-label{text-align:right}
+
+
+/* incoming register */
+.inc-card{padding:18px 20px;margin-block-end:16px}
+.inc-filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:0 14px}
+.inc-filters>*{min-width:0}
+.inc-print-head{display:none}
+@media (max-width:640px){.inc-filters{grid-template-columns:1fr}}
+@media print{
+  body:has(#tab-incoming:not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
+  body:has(#tab-incoming:not([hidden])){display:block;background:#fff}
+  .inc-print-head{display:block;margin-block-end:12px}
+  #tab-incoming .table-card{box-shadow:none;overflow:visible}
+  #tab-incoming .tbl td,#tab-incoming .tbl th{border:1px solid #999;padding:6px 8px}
+}
