@@ -1403,18 +1403,28 @@ app.get('/api/admin/incoming', requireAdmin, async (req, res) => {
 app.post('/api/admin/incoming', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'upload_files'))) return res.status(403).json({ error: 'permission_denied' });
   const body = req.body || {};
-  const name = U.sanitizeName(body.taxpayer_name, 120);
-  const subject = U.sanitizeName(body.subject, 300);
-  const notes = U.sanitizeName(body.notes, 500);
   const day = String(body.received_date || '');
-  if (!name || !subject || !isDay(day)) return res.status(400).json({ error: 'invalid_incoming' });
-  // Link to a client account only when the name matches exactly one accessible client.
-  const matches = await db.all(`SELECT id FROM users WHERE role='client' AND (${foldName('name')}=${foldName('$1')} OR ${foldName('name_ar')}=${foldName('$1')})`, [name]);
+  const list = Array.isArray(body.entries) ? body.entries : [body];
+  if (!isDay(day) || !list.length || list.length > 50) return res.status(400).json({ error: 'invalid_incoming' });
+  const rows = list.map((e) => ({
+    name: U.sanitizeName(String((e && e.taxpayer_name) || ''), 120),
+    subject: U.sanitizeName(String((e && e.subject) || ''), 300),
+    notes: U.sanitizeName(String((e && e.notes) || ''), 500),
+  }));
+  if (rows.some((r) => !r.name || !r.subject)) return res.status(400).json({ error: 'invalid_incoming' });
   const scope = await adminClientScope(req);
-  const clientId = matches.length === 1 && inScope(scope, [matches[0].id]) ? matches[0].id : null;
-  const row = await db.get(`INSERT INTO incoming_register(client_id,taxpayer_name,received_date,subject,notes,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [clientId, name, day, subject, notes, req.user.id]);
-  await audit(req, 'incoming_added', 'incoming', row.id, { taxpayer: name });
-  res.json({ ok: true, id: row.id });
+  const ids = [];
+  await db.transaction(async (tx) => {
+    for (const r of rows) {
+      // Link to a client account only when the name matches exactly one accessible client.
+      const matches = (await tx.query(`SELECT id FROM users WHERE role='client' AND (${foldName('name')}=${foldName('$1')} OR ${foldName('name_ar')}=${foldName('$1')})`, [r.name])).rows;
+      const clientId = matches.length === 1 && inScope(scope, [matches[0].id]) ? matches[0].id : null;
+      const ins = await tx.query(`INSERT INTO incoming_register(client_id,taxpayer_name,received_date,subject,notes,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [clientId, r.name, day, r.subject, r.notes, req.user.id]);
+      ids.push(ins.rows[0].id);
+    }
+  });
+  for (let i = 0; i < ids.length; i++) await audit(req, 'incoming_added', 'incoming', ids[i], { taxpayer: rows[i].name });
+  res.json({ ok: true, ids });
 });
 
 app.delete('/api/admin/incoming/:id', requireAdmin, async (req, res) => {
