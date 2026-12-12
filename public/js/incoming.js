@@ -40,15 +40,40 @@
     }));
   }
 
+  function syncRows() {
+    const rows = [...$('incRows').children];
+    rows.forEach((r) => { r.querySelector('[data-rm]').style.display = rows.length < 2 ? 'none' : ''; });
+  }
+
+  function addRow(after) {
+    const row = document.createElement('div');
+    row.className = 'inc-row';
+    const ph = (k) => `placeholder="${esc(t(k))}" aria-label="${esc(t(k))}"`;
+    row.innerHTML = `<input class="input" data-f="taxpayer_name" list="incNames" maxlength="120" autocomplete="off" required ${ph('taxpayer_name')}>
+      <input class="input" data-f="subject" maxlength="300" required ${ph('incoming_subject')}>
+      <input class="input" data-f="notes" maxlength="500" ${ph('incoming_notes')}>
+      <div class="inc-row-actions"><button type="button" class="iconbtn" data-add title="${esc(t('add_row'))}">+</button><button type="button" class="iconbtn danger" data-rm title="${esc(t('remove_row'))}">×</button></div>`;
+    if (after) after.after(row); else $('incRows').append(row);
+    row.querySelector('[data-add]').onclick = () => { const next = addRow(row); next.querySelector('input').focus(); };
+    row.querySelector('[data-rm]').onclick = () => { row.remove(); syncRows(); };
+    syncRows();
+    return row;
+  }
+
   async function save(event) {
     event.preventDefault();
     const button = $('incSave');
-    const body = { taxpayer_name: $('incName').value.trim(), received_date: $('incDate').value, subject: $('incSubject').value.trim(), notes: $('incNotes').value.trim() };
+    const entries = [...$('incRows').children].map((r) => {
+      const v = (f) => r.querySelector(`[data-f="${f}"]`).value.trim();
+      return { taxpayer_name: v('taxpayer_name'), subject: v('subject'), notes: v('notes') };
+    });
+    const body = { received_date: $('incDate').value, entries };
     button.disabled = true;
     try {
       await UI.api('/admin/incoming', { method: 'POST', body });
       UI.toast(t('saved'), 'ok');
-      $('incName').value = $('incSubject').value = $('incNotes').value = '';
+      $('incRows').innerHTML = '';
+      addRow();
       await load();
     } catch (e) { UI.errToast(e); }
     button.disabled = false;
@@ -61,6 +86,7 @@
       $('incFilter').onsubmit = (e) => { e.preventDefault(); load(); };
       $('incPrint').onclick = () => window.print();
       $('incDate').value = today();
+      addRow();
     }
     $('incForm').hidden = !canAdd;
     const names = new Set(clients.map((c) => (window.I18N.lang === 'ar' && c.name_ar) || c.name));
