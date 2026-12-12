@@ -1426,6 +1426,7 @@ app.delete('/api/admin/incoming/:id', requireAdmin, async (req, res) => {
   await audit(req, 'incoming_deleted', 'incoming', row.id, { taxpayer: row.taxpayer_name });
   res.json({ ok: true });
 });
+
 /* ------------------------------ portal settings ------------------------------ */') + '%'))}`);
   for (const [key, op] of [['from', '>='], ['to', '<=']]) {
     const day = String(req.query[key] || '');
