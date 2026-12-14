@@ -38,7 +38,7 @@
     const x = (n) => box.querySelector(`[data-x=${n}]`);
 
     /* ---------------------------- layout editor ---------------------------- */
-    const blank = () => ({ name: '', internal: false, items: [] });
+    const blank = () => ({ name: '', internal: false, required: false, items: [] });
     function changed() { dirty = true; draw(); }
 
     function row(node, siblings, level) {
@@ -49,11 +49,13 @@
       el.innerHTML = `<input class="input" data-f="name" maxlength="80" value="${esc(node.name)}" placeholder="${esc(t('inc_folder_name'))}" aria-label="${esc(t('inc_folder_name'))}" ${off}>
         ${level === 0 ? `<label class="check"><input type="checkbox" data-f="yearly" ${node.yearly ? 'checked' : ''} ${off}> ${esc(t('ft_yearly'))}</label>` : ''}
         <label class="check"><input type="checkbox" data-f="internal" ${node.internal ? 'checked' : ''} ${off}> ${esc(t('ft_internal'))}</label>
+        ${level > 0 ? `<label class="check"><input type="checkbox" data-f="required" ${node.required ? 'checked' : ''} ${off}> ${esc(t('ft_required'))}</label>` : ''}
         ${data.can_edit && level < 2 ? `<button type="button" class="iconbtn" data-b="add" title="${esc(t('ft_add_inside'))}" aria-label="${esc(t('ft_add_inside'))}">+</button>` : ''}
         ${data.can_edit ? `<button type="button" class="iconbtn danger" data-b="del" title="${esc(t('ft_remove'))}" aria-label="${esc(t('ft_remove'))}">${UI.icon('x')}</button>` : ''}`;
       const f = (n) => el.querySelector(`[data-f=${n}]`);
       f('name').oninput = () => { node.name = f('name').value; changed(); };
       f('internal').onchange = () => { node.internal = f('internal').checked; changed(); };
+      if (f('required')) f('required').onchange = () => { node.required = f('required').checked; changed(); };
       if (f('yearly')) f('yearly').onchange = () => { node.yearly = f('yearly').checked; changed(); };
       const b = (n) => el.querySelector(`[data-b=${n}]`);
       if (b('add')) b('add').onclick = () => { const item = blank(); node.items.push(item); drawLayout(item); changed(); };

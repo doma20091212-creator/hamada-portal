@@ -99,11 +99,24 @@ function withUploadSingle(req, res, next) {
   });
 }
 
+// "x.pdf" becomes "x (2).pdf" when the folder already has one.
+async function freeFileName(clientId, folderId, name) {
+  const taken = new Set((await db.all(`SELECT name FROM files WHERE client_id=$1 AND inbox=0 AND folder_id IS NOT DISTINCT FROM $2`, [clientId, folderId || null])).map((r) => r.name));
+  if (!taken.has(name)) return name;
+  const ext = path.extname(name);
+  const base = name.slice(0, name.length - ext.length);
+  let n = 2;
+  while (taken.has(`${base} (${n})${ext}`)) n++;
+  return `${base} (${n})${ext}`;
+}
+
 async function saveFiles({ client_id, sender_id, inbox, folder, note, files, driveParentId, folderId }) {
   const rows = [];
   for (const f of files) {
-    const name = U.sanitizeFilename(U.latinFix(f.originalname));
-    const uploaded = await uploadFile(f, driveParentId);
+    const wanted = U.sanitizeFilename(U.latinFix(f.originalname));
+    const name = inbox ? wanted : await freeFileName(client_id, folderId, wanted);
+    // Drive gets the same readable name; multer's original is mis-decoded for Arabic.
+    const uploaded = await uploadFile({ ...f, originalname: name }, driveParentId);
     const result = await db.run(
       `INSERT INTO files (client_id, sender_id, inbox, name, stored, size, mime, folder, folder_id, note, is_read)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0) RETURNING id`,
@@ -1431,10 +1444,18 @@ function foldText(s) {
   return year ? year[1] : v;
 }
 
+// Documents the missing report expects, until the office marks its own.
+const DEFAULT_REQUIRED = new Set(['السجل التجاري', 'البطاقة الضريبية', 'عقد التأسيس', 'التوكيلات', 'إقرار الدخل', 'إقرارات القيمة المضافة', 'إقرارات المرتبات والتأمينات الاجتماعية', 'القوائم المالية السنوية'].map(foldText));
+const withRequired = (nodes, level = 0) => nodes.map((n) => ({
+  ...n,
+  required: level > 0 && (n.required === undefined ? DEFAULT_REQUIRED.has(foldText(n.name)) : !!n.required),
+  items: withRequired(n.items || [], level + 1),
+}));
+
 async function folderLayout() {
   const row = await db.get(`SELECT value FROM portal_settings WHERE key=$1`, [LAYOUT_KEY]);
-  if (row) { try { return JSON.parse(row.value); } catch { /* unreadable: use the default */ } }
-  return DEFAULT_LAYOUT;
+  if (row) { try { return withRequired(JSON.parse(row.value)); } catch { /* unreadable: use the default */ } }
+  return withRequired(DEFAULT_LAYOUT);
 }
 
 // The layout as plain nested folders, newest year first.
@@ -1588,15 +1609,16 @@ function cleanLayout(list, level = 0) {
     const items = level < 2 ? cleanLayout((node && node.items) || [], level + 1) : [];
     if (!name || !items || seen.has(foldText(name))) return null;
     seen.add(foldText(name));
-    out.push({ name, internal: !!node.internal, items, ...(level === 0 ? { yearly: !!node.yearly } : {}) });
+    out.push({ name, internal: !!node.internal, required: node.required, items, ...(level === 0 ? { yearly: !!node.yearly } : {}) });
   }
   return out;
 }
 
 app.put('/api/admin/folder-template', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'settings'))) return res.status(403).json({ error: 'permission_denied' });
-  const layout = cleanLayout(req.body?.layout);
-  if (!layout || !layout.length) return res.status(400).json({ error: 'invalid_template' });
+  const clean = cleanLayout(req.body?.layout);
+  if (!clean || !clean.length) return res.status(400).json({ error: 'invalid_template' });
+  const layout = withRequired(clean);
   await db.run(`INSERT INTO portal_settings(key,value,updated_by) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_by=EXCLUDED.updated_by,updated_at=NOW()`, [LAYOUT_KEY, JSON.stringify(layout), req.user.id]);
   await audit(req, 'folder_template_updated', 'settings', null, { folders: layout.map((f) => f.name) });
   res.json({ ok: true, layout });
@@ -1655,6 +1677,13 @@ function groupFilter(value, column, add) {
   if (!v) return '';
   if (v === 'none') return `${column} IS NULL`;
   return /^\d{1,9}$/.test(v) ? `${column}=${add(Number(v))}` : null;
+}
+
+function clientNameFilter(value, add) {
+  const name = U.sanitizeName(String(value || ''), 120);
+  if (!name) return '';
+  const p = foldName(add('%' + name.replace(/[\\%_]/g, '\\$&') + '%'));
+  return `(${foldName('c.name')} LIKE ${p} OR ${foldName('c.name_ar')} LIKE ${p})`;
 }
 
 app.get('/api/admin/incoming', requireAdmin, async (req, res) => {
@@ -1814,11 +1843,8 @@ app.get('/api/admin/uploads-report', requireAdmin, async (req, res) => {
   const group = groupFilter(req.query.group, 'c.group_id', add);
   if (group === null) return res.status(400).json({ error: 'invalid_data' });
   if (group) where.push(group);
-  const name = U.sanitizeName(String(req.query.name || ''), 120);
-  if (name) {
-    const p = foldName(add('%' + name.replace(/[\\%_]/g, '\\$&') + '%'));
-    where.push(`(${foldName('c.name')} LIKE ${p} OR ${foldName('c.name_ar')} LIKE ${p})`);
-  }
+  const name = clientNameFilter(req.query.name, add);
+  if (name) where.push(name);
   if (req.query.by === 'office') where.push(`s.role='admin'`);
   if (req.query.by === 'client') where.push(`s.role IN ('client','portfolio')`);
   const rows = await db.all(`
@@ -1830,6 +1856,169 @@ app.get('/api/admin/uploads-report', requireAdmin, async (req, res) => {
   `, params);
   const paths = await folderPaths([...new Set(rows.map((r) => r.client_id))]);
   res.json({ uploads: rows.map((r) => ({ ...r, folder_path: paths.get(r.folder_id) || '' })) });
+});
+
+/* ------------------------------ missing documents ------------------------------ */
+// The layout's required folders: legal ones once, yearly ones for the chosen year.
+function requiredDocs(layout, year) {
+  const docs = [];
+  const visit = (nodes, path, docYear) => nodes.forEach((n) => {
+    const here = [...path, n.name];
+    if (n.required) docs.push({ key: here.map(foldText).join('|'), label: n.name, year: docYear, path: here });
+    visit(n.items, here, docYear);
+  });
+  for (const section of layout) visit(section.items, section.yearly ? [section.name, String(year)] : [section.name], section.yearly ? year : null);
+  return docs;
+}
+
+app.get('/api/admin/missing-docs', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'view_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const year = templateFrom(req.query.year);
+  if (!year) return res.status(400).json({ error: 'invalid_data' });
+  const params = [];
+  const add = (value) => `$${params.push(value)}`;
+  const where = [`c.role='client'`];
+  const scope = await adminClientScope(req);
+  if (scope) where.push(`c.id=ANY(${add([...scope])}::int[])`);
+  const group = groupFilter(req.query.group, 'c.group_id', add);
+  if (group === null) return res.status(400).json({ error: 'invalid_data' });
+  if (group) where.push(group);
+  const name = clientNameFilter(req.query.name, add);
+  if (name) where.push(name);
+  const clients = await db.all(`SELECT c.id, c.name AS client_name, c.name_ar AS client_name_ar, g.name AS group_name FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE ${where.join(' AND ')} ORDER BY g.name NULLS LAST, c.name`, params);
+  const ids = clients.map((c) => c.id);
+  const docs = requiredDocs(await folderLayout(), year);
+  const folders = ids.length ? await db.all(`SELECT f.id, f.client_id, f.parent_id, f.name, (SELECT COUNT(*)::int FROM files x WHERE x.folder_id=f.id AND x.inbox=0) AS n FROM folders f WHERE f.client_id=ANY($1::int[])`, [ids]) : [];
+  const exempt = new Set(ids.length ? (await db.all(`SELECT client_id, doc_key FROM client_doc_exempt WHERE client_id=ANY($1::int[])`, [ids])).map((r) => `${r.client_id}|${r.doc_key}`) : []);
+
+  const children = new Map();
+  for (const f of folders) { const k = `${f.client_id}|${f.parent_id || 0}`; if (!children.has(k)) children.set(k, []); children.get(k).push(f); }
+  const under = (clientId, id) => children.get(`${clientId}|${id}`) || [];
+  const count = (f) => f.n + under(f.client_id, f.id).reduce((s, x) => s + count(x), 0);
+  // Every folder that matches the path counts, in case two are spelled alike.
+  const filesAt = (clientId, path) => {
+    let level = [0];
+    let found = [];
+    for (const part of path) { found = level.flatMap((id) => under(clientId, id)).filter((f) => foldText(f.name) === foldText(part)); level = found.map((f) => f.id); }
+    return found.reduce((s, f) => s + count(f), 0);
+  };
+  for (const c of clients) {
+    c.docs = {};
+    c.missing = 0;
+    for (const d of docs) {
+      const n = filesAt(c.id, d.path);
+      const value = n || (exempt.has(`${c.id}|${d.key}`) ? 'exempt' : 0);
+      c.docs[d.key] = value;
+      if (value === 0) c.missing++;
+    }
+  }
+  res.json({ docs: docs.map(({ key, label, year: y }) => ({ key, label, year: y })), clients });
+});
+
+app.put('/api/admin/missing-docs/exempt', requireAdmin, async (req, res) => {
+  const clientId = Number(req.body?.client_id);
+  const key = U.sanitizeName(req.body?.key, 300);
+  if (!Number.isInteger(clientId) || clientId <= 0 || !key) return res.status(400).json({ error: 'invalid_data' });
+  if (!(await db.get(`SELECT id FROM users WHERE id=$1 AND role='client'`, [clientId]))) return res.status(404).json({ error: 'not_found' });
+  if (!(await requirePermission(req, res, 'upload_files', clientId))) return res.status(403).json({ error: 'permission_denied' });
+  const exempt = req.body.exempt === true;
+  if (exempt) await db.run(`INSERT INTO client_doc_exempt(client_id,doc_key,created_by) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, [clientId, key, req.user.id]);
+  else await db.run(`DELETE FROM client_doc_exempt WHERE client_id=$1 AND doc_key=$2`, [clientId, key]);
+  await audit(req, 'doc_exempt_changed', 'client', clientId, { document: key, exempt });
+  res.json({ ok: true });
+});
+
+/* -------------------------------- expiry dates -------------------------------- */
+const EXPIRY_ALERT_DAYS = 30;
+const CAIRO_TODAY = `(NOW() AT TIME ZONE 'Africa/Cairo')::date`;
+
+async function listExpiries(req, { group, name, state }) {
+  const params = [];
+  const add = (value) => `$${params.push(value)}`;
+  const where = [];
+  const scope = await adminClientScope(req);
+  if (scope) where.push(`e.client_id=ANY(${add([...scope])}::int[])`);
+  const inGroup = groupFilter(group, 'c.group_id', add);
+  if (inGroup === null) return null;
+  if (inGroup) where.push(inGroup);
+  const byName = clientNameFilter(name, add);
+  if (byName) where.push(byName);
+  if (state === 'expired') where.push(`e.expires_on < ${CAIRO_TODAY}`);
+  if (state === 'soon') where.push(`e.expires_on BETWEEN ${CAIRO_TODAY} AND ${CAIRO_TODAY} + ${EXPIRY_ALERT_DAYS}`);
+  if (state === 'alert') where.push(`e.expires_on <= ${CAIRO_TODAY} + ${EXPIRY_ALERT_DAYS}`);
+  return db.all(`
+    SELECT e.id, e.client_id, e.doc_name, to_char(e.expires_on,'YYYY-MM-DD') AS expires_on, (e.expires_on - ${CAIRO_TODAY})::int AS days_left, e.notes, c.name AS client_name, c.name_ar AS client_name_ar, g.name AS group_name
+    FROM client_expiries e JOIN users c ON c.id=e.client_id LEFT JOIN client_groups g ON g.id=c.group_id
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY e.expires_on, c.name, e.id`, params);
+}
+
+function expiryInput(body) {
+  const doc = U.sanitizeName(body?.doc_name, 120);
+  const day = String(body?.expires_on || '');
+  return doc && isDay(day) ? { doc, day, notes: U.sanitizeName(body?.notes, 300) } : null;
+}
+
+app.get('/api/admin/expiries', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'view_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const rows = await listExpiries(req, req.query);
+  if (!rows) return res.status(400).json({ error: 'invalid_data' });
+  const canEdit = await hasPermission(db, req.user.id, 'upload_files');
+  res.json({ expiries: rows.map((r) => ({ ...r, can_edit: canEdit })) });
+});
+
+app.post('/api/admin/expiries', requireAdmin, async (req, res) => {
+  const clientId = Number(req.body?.client_id);
+  const input = expiryInput(req.body);
+  if (!Number.isInteger(clientId) || clientId <= 0 || !input) return res.status(400).json({ error: 'invalid_expiry' });
+  if (!(await db.get(`SELECT id FROM users WHERE id=$1 AND role='client'`, [clientId]))) return res.status(404).json({ error: 'not_found' });
+  if (!(await requirePermission(req, res, 'upload_files', clientId))) return res.status(403).json({ error: 'permission_denied' });
+  const r = await db.run(`INSERT INTO client_expiries(client_id,doc_name,expires_on,notes,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id`, [clientId, input.doc, input.day, input.notes, req.user.id]);
+  await audit(req, 'expiry_added', 'client', clientId, { document: input.doc, expires_on: input.day });
+  res.json({ ok: true, id: r.rows[0].id });
+});
+
+app.put('/api/admin/expiries/:id', requireAdmin, async (req, res) => {
+  const row = await db.get(`SELECT id, client_id, to_char(expires_on,'YYYY-MM-DD') AS expires_on FROM client_expiries WHERE id=$1`, [req.params.id]);
+  if (!row) return res.status(404).json({ error: 'not_found' });
+  if (!(await requirePermission(req, res, 'upload_files', row.client_id))) return res.status(403).json({ error: 'permission_denied' });
+  const input = expiryInput(req.body);
+  if (!input) return res.status(400).json({ error: 'invalid_expiry' });
+  await db.run(`UPDATE client_expiries SET doc_name=$1, expires_on=$2, notes=$3, updated_at=NOW() WHERE id=$4`, [input.doc, input.day, input.notes, row.id]);
+  await audit(req, 'expiry_updated', 'client', row.client_id, { document: input.doc, from: row.expires_on, to: input.day });
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/expiries/:id', requireAdmin, async (req, res) => {
+  const row = await db.get(`SELECT id, client_id, doc_name FROM client_expiries WHERE id=$1`, [req.params.id]);
+  if (!row) return res.status(404).json({ error: 'not_found' });
+  if (!(await requirePermission(req, res, 'upload_files', row.client_id))) return res.status(403).json({ error: 'permission_denied' });
+  await db.run(`DELETE FROM client_expiries WHERE id=$1`, [row.id]);
+  await audit(req, 'expiry_deleted', 'client', row.client_id, { document: row.doc_name });
+  res.json({ ok: true });
+});
+
+/* ------------------------------------ today ------------------------------------ */
+app.get('/api/admin/today', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'view_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const scope = await adminClientScope(req);
+  const ids = scope ? [[...scope]] : [];
+  const mine = scope ? `AND f.client_id=ANY($1::int[])` : '';
+  const incoming = await db.all(`
+    SELECT r.id, r.taxpayer_name, r.subject, to_char(r.received_date,'YYYY-MM-DD') AS received_date FROM incoming_register r
+    WHERE NOT EXISTS (SELECT 1 FROM incoming_files i WHERE i.incoming_id=r.id) ${scope ? `AND ${INCOMING_SCOPE('$1')}` : ''}
+    ORDER BY r.received_date DESC, r.id DESC`, scope ? [req.user.id] : []);
+  const files = (filter) => db.all(`
+    SELECT f.id, f.name, f.folder_id, f.client_id, to_char(f.created_at AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD') AS day, c.name AS client_name, c.name_ar AS client_name_ar
+    FROM files f JOIN users c ON c.id=f.client_id WHERE ${filter} ${mine} ORDER BY f.created_at DESC, f.id DESC`, ids);
+  const uploads = await files(`f.inbox=0 AND f.created_at >= ${CAIRO_TODAY}::timestamp AT TIME ZONE 'Africa/Cairo'`);
+  const paths = await folderPaths([...new Set(uploads.map((f) => f.client_id))]);
+  res.json({
+    incoming,
+    uploads: uploads.map((f) => ({ ...f, folder_path: paths.get(f.folder_id) || '' })),
+    inbox: await files('f.inbox=1'),
+    expiring: await listExpiries(req, { state: 'alert' }),
+  });
 });
 
 /* ------------------------------ portal settings ------------------------------ */

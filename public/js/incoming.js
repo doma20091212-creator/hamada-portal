@@ -80,6 +80,17 @@
     };
   }
 
+  // "شركة النور - إقرار قيمة مضافة - 11-2026.pdf"; without a description the file keeps its name.
+  function uniformName({ client, doc, period }, file, index, total) {
+    const clean = (s) => String(s || '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!client || !clean(doc)) return file.name;
+    const base = [clean(client.name_ar || client.name), clean(doc), clean(period)].filter(Boolean).join(' - ').slice(0, 130).trim();
+    const ext = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+    return `${base}${total > 1 ? ` (${index + 1})` : ''}${ext}`;
+  }
+  const uniformFiles = (parts, files) => files.map((f, i) => new File([f], uniformName(parts, f, i, files.length), { type: f.type }));
+  const monthOf = (iso) => (iso ? `${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '');
+
   const okFiles = (input) => UI.clientCheckFiles([...input.files]);
 
   async function upload(entryId, clientId, folderId, files) {
@@ -156,7 +167,7 @@
       <label class="field"><span>${esc(t('inc_client'))}</span><select class="input" data-x="client" required ${linked ? 'disabled' : ''}><option value="">—</option>${clients.slice().sort((a, b) => label(a).localeCompare(label(b))).map((c) => `<option value="${c.id}" ${guess && guess.id === c.id ? 'selected' : ''}>${esc(label(c))}</option>`).join('')}</select></label>
       <div class="inc-modes"><label class="check"><input type="radio" name="incMode" value="new" checked> ${esc(t('inc_mode_new'))}</label><label class="check"><input type="radio" name="incMode" value="old"> ${esc(t('inc_mode_old'))}</label></div>
       <div data-x="new"><label class="field"><span>${esc(t('inc_document'))}</span><input class="input" type="file" data-x="files" multiple accept="${ACCEPT}"></label>
-        <label class="field"><span>${esc(t('inc_save_in'))}</span><select class="input" data-x="folder"></select></label><p class="muted">${esc(t('inc_visible_hint'))}</p></div>
+        <label class="field"><span>${esc(t('inc_save_in'))}</span><select class="input" data-x="folder"></select></label><label class="check"><input type="checkbox" data-x="uniform" checked> ${esc(t('nm_use'))}</label><p class="muted" data-x="preview"></p><p class="muted">${esc(t('inc_visible_hint'))}</p></div>
       <div data-x="old" hidden><input class="input" data-x="q" placeholder="${esc(t('inc_find_file'))}" aria-label="${esc(t('inc_find_file'))}"><div class="inc-pick" data-x="list"></div></div>
       <div class="modal-foot"><button type="button" class="btn ghost" data-x="no">${esc(t('cancel'))}</button><button class="btn primary" data-x="ok">${esc(t('incoming_save'))}</button></div></form>`);
     const x = (n) => box.querySelector(`[data-x=${n}]`);
@@ -186,8 +197,11 @@
       }
       drawStored();
     }
+    const naming = () => ({ client: clients.find((c) => String(c.id) === x('client').value), doc: entry.subject, period: monthOf(entry.received_date) });
+    const preview = () => { const f = [...x('files').files]; x('preview').textContent = f.length && x('uniform').checked ? f.map((v, i) => uniformName(naming(), v, i, f.length)).join('، ') : ''; };
+    x('files').onchange = x('uniform').onchange = preview;
     wireFolders(x('folder'));
-    x('client').onchange = refresh;
+    x('client').onchange = () => { preview(); refresh(); };
     x('q').oninput = drawStored;
     box.querySelectorAll('[name=incMode]').forEach((r) => (r.onchange = refresh));
     x('no').onclick = () => UI.closeModal();
@@ -199,7 +213,7 @@
       if (mode() === 'new' ? !files.length : !picked.size) return UI.toast(t('err_no_files'), 'err');
       x('ok').disabled = true;
       try {
-        if (mode() === 'new') await upload(entry.id, clientId, x('folder').value, files);
+        if (mode() === 'new') await upload(entry.id, clientId, x('folder').value, x('uniform').checked ? uniformFiles(naming(), files) : files);
         else await UI.api(`/admin/incoming/${entry.id}/link`, { method: 'POST', body: { client_id: clientId, file_ids: [...picked] } });
         UI.closeModal();
         UI.toast(t('saved'), 'ok');
@@ -225,19 +239,24 @@
       <div class="inc-row-actions"><button type="button" class="iconbtn" data-add title="${esc(t('add_row'))}">+</button><button type="button" class="iconbtn danger" data-rm title="${esc(t('remove_row'))}">×</button></div>
       <div class="inc-row-doc"><label class="btn ghost sm">${UI.icon('upload')} <span>${esc(t('inc_choose_doc'))}</span><input type="file" data-f="files" multiple accept="${ACCEPT}" class="inc-file"></label>
         <span class="inc-file-names muted"></span>
-        <label class="inc-place" hidden><span>${esc(t('inc_save_in'))}</span><select class="input" data-f="folder" disabled></select></label></div>`;
+        <label class="inc-place" hidden><span>${esc(t('inc_save_in'))}</span><select class="input" data-f="folder" disabled></select></label>
+        <label class="check inc-uniform" hidden><input type="checkbox" data-f="uniform" checked> ${esc(t('nm_use'))}</label></div>`;
     if (after) after.after(row); else $('incRows').append(row);
     const f = (n) => row.querySelector(`[data-f="${n}"]`);
     const sync = () => {
       const has = f('files').files.length > 0, client = clientByName(f('taxpayer_name').value);
       row.querySelector('.inc-place').hidden = !has || !client;
-      row.querySelector('.inc-file-names').textContent = !has ? '' : [...f('files').files].map((x) => x.name).join('، ') + (client ? '' : ` — ${t('err_incoming_client')}`);
+      row.querySelector('.inc-uniform').hidden = !has || !client;
+      const files = [...f('files').files];
+      const parts = { client, doc: f('subject').value, period: monthOf($('incDate').value) };
+      row.querySelector('.inc-file-names').textContent = !has ? '' : files.map((x, i) => (f('uniform').checked ? uniformName(parts, x, i, files.length) : x.name)).join('، ') + (client ? '' : ` — ${t('err_incoming_client')}`);
       row.querySelector('.inc-file-names').classList.toggle('inc-warn', has && !client);
       const id = client ? String(client.id) : '';
       if (has && f('folder').dataset.client !== id) fillFolders(f('folder'), id);
     };
     f('files').onchange = sync;
-    f('taxpayer_name').oninput = sync;
+    f('taxpayer_name').oninput = f('subject').oninput = f('uniform').onchange = sync;
+    row.syncName = sync;
     wireFolders(f('folder'));
     row.querySelector('[data-add]').onclick = () => { const next = addRow(row); next.querySelector('input').focus(); };
     row.querySelector('[data-rm]').onclick = () => { row.remove(); syncRows(); };
@@ -252,18 +271,19 @@
       const el = (f) => r.querySelector(`[data-f="${f}"]`);
       const picked = [...el('files').files];
       const client = clientByName(el('taxpayer_name').value);
-      return { entry: { taxpayer_name: el('taxpayer_name').value.trim(), subject: el('subject').value.trim(), notes: el('notes').value.trim() }, picked, files: picked.length ? okFiles(el('files')) : [], client, folder: el('folder').value };
+      return { entry: { taxpayer_name: el('taxpayer_name').value.trim(), subject: el('subject').value.trim(), notes: el('notes').value.trim() }, picked, files: picked.length ? okFiles(el('files')) : [], client, folder: el('folder').value, uniform: el('uniform').checked };
     });
     // Check documents before anything is recorded, so a bad file never leaves a half-saved entry.
     if (rows.some((r) => r.picked.length && !r.client)) return UI.toast(t('err_incoming_client'), 'err');
     if (rows.some((r) => r.files.length !== r.picked.length)) return;
+    const period = monthOf($('incDate').value);
     button.disabled = true;
     try {
       const { ids } = await UI.api('/admin/incoming', { method: 'POST', body: { received_date: $('incDate').value, entries: rows.map((r) => r.entry) } });
       const failed = [];
       for (let i = 0; i < rows.length; i++) {
         if (!rows[i].files.length) continue;
-        try { await upload(ids[i], rows[i].client.id, rows[i].folder, rows[i].files); }
+        try { const r = rows[i]; await upload(ids[i], r.client.id, r.folder, r.uniform ? uniformFiles({ client: r.client, doc: r.entry.subject, period }, r.files) : r.files); }
         catch (e) { UI.errToast(e); failed.push(ids[i]); }
       }
       if (failed.length) UI.toast(`${t('inc_upload_partial')} ${failed.join('، ')}`, 'err');
@@ -281,13 +301,15 @@
     fillGroups($('incGroup'));
     const doc = $('incDoc').value;
     $('incDoc').innerHTML = [['', 'all'], ['yes', 'inc_doc_yes'], ['no', 'inc_doc_no']].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join('');
-    $('incDoc').value = doc;
+    $('incDoc').value = window.Incoming.preset || doc;
+    window.Incoming.preset = '';
     if (!bound) {
       bound = true;
       $('incForm').onsubmit = save;
       $('incFilter').onsubmit = (e) => { e.preventDefault(); load(); };
       $('incPrint').onclick = () => window.print();
       $('incDate').value = today();
+      $('incDate').onchange = () => [...$('incRows').children].forEach((r) => r.syncName());
       addRow();
     }
     $('incForm').hidden = !perms.upload;
@@ -345,6 +367,7 @@
     loadUploads();
   }
 
+  window.RegisterKit = { use: (list) => { clients = list; fillNames(); }, fillGroups, label, day, today, uniformFiles, uniformName };
   window.Incoming = { show };
   window.Uploads = { show: showUploads };
 })();

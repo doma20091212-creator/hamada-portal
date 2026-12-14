@@ -1,0 +1,197 @@
+/* Follow-up pages: today, missing documents, expiry dates */
+(function () {
+  const t = window.__t, UI = window.UI, Kit = window.RegisterKit;
+  const esc = UI.esc;
+  const $ = (id) => document.getElementById(id);
+  const SOON_DAYS = 30;
+  const MAX_ROWS = 8;
+  let clients = [];
+  let canEdit = false;
+
+  const name = (r) => (window.I18N.lang === 'ar' && r.client_name_ar) || r.client_name;
+  const groupName = (r) => r.group_name || t('client_group_base');
+  const chosen = (select) => (select.selectedOptions[0] || {}).textContent;
+  const prepare = (list, allowed) => { clients = list; canEdit = allowed; Kit.use(list); };
+  const options = (select, pairs, fallback = '') => {
+    const keep = select.options.length ? select.value : fallback;
+    select.innerHTML = pairs.map(([v, k]) => `<option value="${v}">${esc(k)}</option>`).join('');
+    select.value = keep;
+  };
+
+  function expiryTag(days) {
+    if (days < 0) return `<span class="tag red">${esc(t('exp_expired_since', { n: -days }))}</span>`;
+    if (days === 0) return `<span class="tag red">${esc(t('exp_today'))}</span>`;
+    return `<span class="tag ${days <= SOON_DAYS ? 'gold' : 'green'}">${esc(t('exp_left', { n: days }))}</span>`;
+  }
+
+  /* ---------------------------------- today ---------------------------------- */
+  function setBadge(n) {
+    const b = $('expiryBadge');
+    b.hidden = !n;
+    b.textContent = n;
+  }
+
+  async function today(list) {
+    prepare(list, canEdit);
+    try {
+      const d = await UI.api('/admin/today');
+      setBadge(d.expiring.length);
+      const card = (title, rows, tab, line, alert) => `<div class="card today-card"><div class="today-head"><h2>${esc(t(title))}</h2><span class="tag ${!rows.length ? 'green' : alert ? 'red' : 'gold'}">${rows.length}</span></div>
+        ${rows.length ? `<ul>${rows.slice(0, MAX_ROWS).map((r) => `<li>${line(r)}</li>`).join('')}</ul>` : `<p class="muted">${esc(t('today_none'))}</p>`}
+        <button type="button" class="btn ghost sm" data-go="${tab}">${esc(t('today_open'))}${rows.length > MAX_ROWS ? ` (${rows.length})` : ''}</button></div>`;
+      $('todayCards').innerHTML =
+        card('today_expiring', d.expiring, 'expiry', (r) => `<b>${esc(name(r))}</b> ${expiryTag(r.days_left)}<div class="cell-sub">${esc(r.doc_name)} — ${Kit.day(r.expires_on)}</div>`, true)
+        + card('today_incoming', d.incoming, 'incoming', (r) => `<b>${esc(r.taxpayer_name)}</b><div class="cell-sub">${esc(r.subject)} — ${Kit.day(r.received_date)}</div>`, true)
+        + card('today_inbox', d.inbox, 'inbox', (r) => `<b>${esc(name(r))}</b><div class="cell-sub"><bdi>${esc(r.name)}</bdi> — ${Kit.day(r.day)}</div>`)
+        + card('today_uploads', d.uploads, 'uploads', (r) => `<b>${esc(name(r))}</b><div class="cell-sub"><bdi>${esc(r.name)}</bdi><br>${UI.icon('folder')} <bdi>${esc(r.folder_path || t('main_folder'))}</bdi></div>`);
+      $('todayCards').querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => {
+        if (b.dataset.go === 'incoming') window.Incoming.preset = 'no';
+        window.AdminNav.go(b.dataset.go);
+      }));
+    } catch (e) { UI.errToast(e); }
+  }
+
+  /* ----------------------------- missing documents ---------------------------- */
+  let missBound = false;
+
+  async function loadMissing() {
+    const filter = { year: $('missYear').value, group: $('missGroup').value, name: $('missName').value.trim() };
+    let d;
+    try { d = await UI.api('/admin/missing-docs?' + new URLSearchParams(filter)); } catch (e) { return UI.errToast(e); }
+    const only = $('missShow').value === 'missing';
+    const rows = only ? d.clients.filter((c) => c.missing) : d.clients;
+    const total = d.clients.reduce((s, c) => s + c.missing, 0);
+
+    $('missPrintTitle').textContent = t('missing_report');
+    $('missPrintSub').textContent = [
+      `${t('miss_year')}: ${filter.year}`,
+      filter.group && `${t('central_account')}: ${chosen($('missGroup'))}`,
+      filter.name && `${t('taxpayer_name')}: ${filter.name}`,
+      `${t('miss_total')}: ${total}`,
+    ].filter(Boolean).join(' — ');
+    $('missCount').textContent = `${t('taxpayers_count')}: ${d.clients.length} — ${t('miss_incomplete')}: ${d.clients.filter((c) => c.missing).length} — ${t('miss_total')}: ${total}`;
+
+    const groups = new Map();
+    for (const c of d.clients) {
+      const g = groups.get(groupName(c)) || { clients: 0, incomplete: 0, missing: 0 };
+      g.clients++; g.missing += c.missing; if (c.missing) g.incomplete++;
+      groups.set(groupName(c), g);
+    }
+    $('missGroupsCard').hidden = groups.size < 2;
+    $('missGroupsTbl').innerHTML = `<thead><tr>${['central_account', 'taxpayers_count', 'miss_incomplete', 'miss_total'].map((k) => `<th>${esc(t(k))}</th>`).join('')}</tr></thead><tbody>${[...groups].sort((a, b) => b[1].missing - a[1].missing).map(([g, v]) => `<tr><td>${esc(g)}</td><td>${v.clients}</td><td>${v.incomplete}</td><td>${v.missing ? `<span class="tag red">${v.missing}</span>` : `<span class="tag green">0</span>`}</td></tr>`).join('')}</tbody>`;
+
+    $('missEmpty').hidden = rows.length > 0 && d.docs.length > 0;
+    $('missEmpty').textContent = t(d.docs.length ? 'miss_none' : 'miss_no_docs');
+    const cell = (c, doc) => {
+      const v = c.docs[doc.key];
+      if (v === 'exempt') return canEdit ? `<button type="button" class="tag gray" data-exempt="0" data-client="${c.id}" data-key="${esc(doc.key)}" title="${esc(t('miss_restore'))}">${esc(t('miss_exempt'))}</button>` : `<span class="tag gray">${esc(t('miss_exempt'))}</span>`;
+      if (v > 0) return `<span class="tag green">✓ ${v}</span>`;
+      return canEdit ? `<button type="button" class="tag red" data-exempt="1" data-client="${c.id}" data-key="${esc(doc.key)}" title="${esc(t('miss_mark_exempt'))}">${esc(t('miss_missing'))}</button>` : `<span class="tag red">${esc(t('miss_missing'))}</span>`;
+    };
+    $('missTbl').innerHTML = !rows.length || !d.docs.length ? '' : `<thead><tr><th>${esc(t('central_account'))}</th><th>${esc(t('taxpayer_name'))}</th>${d.docs.map((x) => `<th>${esc(x.label)}${x.year ? `<div class="cell-sub">${x.year}</div>` : ''}</th>`).join('')}<th>${esc(t('miss_total'))}</th></tr></thead><tbody>${rows.map((c) => `<tr><td>${esc(groupName(c))}</td><td><b>${esc(name(c))}</b></td>${d.docs.map((x) => `<td>${cell(c, x)}</td>`).join('')}<td>${c.missing}</td></tr>`).join('')}</tbody>`;
+    $('missTbl').querySelectorAll('[data-exempt]').forEach((b) => (b.onclick = async () => {
+      const exempt = b.dataset.exempt === '1';
+      if (exempt && !(await UI.confirmBox(t('miss_exempt_confirm'), false))) return;
+      try {
+        await UI.api('/admin/missing-docs/exempt', { method: 'PUT', body: { client_id: +b.dataset.client, key: b.dataset.key, exempt } });
+        await loadMissing();
+      } catch (e) { UI.errToast(e); }
+    }));
+  }
+
+  function missing(list, allowed) {
+    prepare(list, allowed);
+    Kit.fillGroups($('missGroup'));
+    options($('missShow'), [['', t('all')], ['missing', t('miss_only')]]);
+    if (!missBound) {
+      missBound = true;
+      const year = Number(Kit.today().slice(0, 4));
+      const years = [];
+      for (let y = year; y >= 2015; y--) years.push([y, y]);
+      // The current year's annual returns are not due yet, so start from the last finished year.
+      options($('missYear'), years, String(year - 1));
+      $('missFilter').onsubmit = (e) => { e.preventDefault(); loadMissing(); };
+      $('missPrint').onclick = () => window.print();
+    }
+    loadMissing();
+  }
+
+  /* -------------------------------- expiry dates ------------------------------- */
+  let expBound = false;
+  let expiries = [];
+
+  const clientOptions = (selected) => `<option value="">—</option>${clients.slice().sort((a, b) => Kit.label(a).localeCompare(Kit.label(b))).map((c) => `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${esc(Kit.label(c))}</option>`).join('')}`;
+
+  async function loadExpiries() {
+    const filter = { group: $('expGroup').value, name: $('expName').value.trim(), state: $('expState').value };
+    try { expiries = (await UI.api('/admin/expiries?' + new URLSearchParams(filter))).expiries; } catch (e) { return UI.errToast(e); }
+    $('expPrintTitle').textContent = t('expiry_dates');
+    $('expPrintSub').textContent = [
+      filter.group && `${t('central_account')}: ${chosen($('expGroup'))}`,
+      filter.name && `${t('taxpayer_name')}: ${filter.name}`,
+      filter.state && chosen($('expState')),
+      `${t('entries_count')}: ${expiries.length}`,
+    ].filter(Boolean).join(' — ');
+    $('expEmpty').hidden = expiries.length > 0;
+    $('expEmpty').textContent = t('exp_empty');
+    $('expTbl').innerHTML = !expiries.length ? '' : `<thead><tr>${['central_account', 'taxpayer_name', 'exp_doc', 'exp_date', 'status', 'incoming_notes'].map((k) => `<th>${esc(t(k))}</th>`).join('')}<th class="inc-noprint"></th></tr></thead><tbody>${expiries.map((r) => `<tr><td>${esc(groupName(r))}</td><td><b>${esc(name(r))}</b></td><td>${esc(r.doc_name)}</td><td>${Kit.day(r.expires_on)}</td><td>${expiryTag(r.days_left)}</td><td>${esc(r.notes)}</td>
+      <td class="inc-noprint">${r.can_edit ? `<div class="row-actions"><button type="button" class="iconbtn" data-edit="${r.id}" title="${esc(t('exp_renew'))}">${UI.icon('pencil')}</button><button type="button" class="iconbtn danger" data-del="${r.id}" title="${esc(t('incoming_delete'))}">${UI.icon('trash')}</button></div>` : ''}</td></tr>`).join('')}</tbody>`;
+    $('expTbl').querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => renew(expiries.find((r) => r.id === +b.dataset.edit))));
+    $('expTbl').querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+      if (!(await UI.confirmBox(t('exp_delete_confirm')))) return;
+      try { await UI.api('/admin/expiries/' + b.dataset.del, { method: 'DELETE' }); await reloadExpiries(); } catch (e) { UI.errToast(e); }
+    }));
+  }
+
+  async function reloadExpiries() { await loadExpiries(); refreshBadge(); }
+
+  function renew(r) {
+    const { box } = UI.openModal(`<h2>${esc(t('exp_renew'))}</h2><p class="sub">${esc(name(r))}</p><form>
+      <label class="field"><span>${esc(t('exp_doc'))}</span><input class="input" data-x="doc" list="expDocs" maxlength="120" required value="${esc(r.doc_name)}"></label>
+      <label class="field"><span>${esc(t('exp_date'))}</span><input class="input" data-x="date" type="date" required value="${r.expires_on}"></label>
+      <label class="field"><span>${esc(t('incoming_notes'))}</span><input class="input" data-x="notes" maxlength="300" value="${esc(r.notes)}"></label>
+      <div class="modal-foot"><button type="button" class="btn ghost" data-x="no">${esc(t('cancel'))}</button><button class="btn primary">${esc(t('incoming_save'))}</button></div></form>`);
+    const x = (n) => box.querySelector(`[data-x=${n}]`);
+    x('no').onclick = () => UI.closeModal();
+    box.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await UI.api('/admin/expiries/' + r.id, { method: 'PUT', body: { doc_name: x('doc').value.trim(), expires_on: x('date').value, notes: x('notes').value.trim() } });
+        UI.closeModal();
+        UI.toast(t('saved'), 'ok');
+        await reloadExpiries();
+      } catch (ex) { UI.errToast(ex); }
+    };
+  }
+
+  function expiry(list, allowed) {
+    prepare(list, allowed);
+    Kit.fillGroups($('expGroup'));
+    options($('expState'), [['', t('all')], ['soon', t('exp_soon')], ['expired', t('exp_expired')]]);
+    const keep = Number($('expClient').value);
+    $('expClient').innerHTML = clientOptions(keep);
+    $('expDocs').innerHTML = t('exp_doc_list').split('|').map((d) => `<option value="${esc(d)}"></option>`).join('');
+    if (!expBound) {
+      expBound = true;
+      $('expFilter').onsubmit = (e) => { e.preventDefault(); loadExpiries(); };
+      $('expPrint').onclick = () => window.print();
+      $('expForm').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await UI.api('/admin/expiries', { method: 'POST', body: { client_id: +$('expClient').value, doc_name: $('expDoc').value.trim(), expires_on: $('expDate').value, notes: $('expNotes').value.trim() } });
+          UI.toast(t('saved'), 'ok');
+          $('expDoc').value = $('expDate').value = $('expNotes').value = '';
+          await reloadExpiries();
+        } catch (ex) { UI.errToast(ex); }
+      };
+    }
+    $('expForm').hidden = !canEdit;
+    loadExpiries();
+  }
+
+  async function refreshBadge() {
+    try { setBadge((await UI.api('/admin/expiries?state=alert', { busy: false })).expiries.length); } catch { /* the page itself reports errors */ }
+  }
+
+  window.Followup = { today, missing, expiry };
+})();

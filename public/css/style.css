@@ -561,6 +561,19 @@ body.pf-open{overflow:hidden}
 .inc-pick{max-height:260px;overflow:auto;margin-block-start:10px;display:grid;gap:8px}
 .up-day td{background:#FBF8EF;font-weight:700}
 
+/* follow-up pages */
+.today-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+.today-card .cell-sub svg{width:12px;height:12px;vertical-align:-2px}
+.today-card{padding:16px 18px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
+.today-head{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%}.today-head h2{margin:0}
+.today-card ul{list-style:none;margin:0;padding:0;width:100%}.today-card li{padding:8px 0;border-block-end:1px solid var(--line-soft);overflow-wrap:anywhere}
+.today-card .btn{margin-block-start:auto}
+button.tag{border:0;cursor:pointer;font-family:inherit}
+.nm-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-block-end:12px}.nm-box[hidden]{display:none}.nm-box .grid2{margin-block-start:8px}
+@media (max-width:640px){.today-grid{grid-template-columns:1fr}}
+@page wide{size:landscape}
+@media print{#tab-missing{page:wide}#tab-missing .tag{background:none;padding:0}}
+
 /* standard folders */
 .ft-layout{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-block-end:14px}
 .ft-layout summary{cursor:pointer;font-weight:700}.ft-layout[open] summary{margin-block-end:10px}
@@ -574,10 +587,10 @@ body.pf-open{overflow:hidden}
 .ft-name{flex:1;min-width:0;overflow-wrap:anywhere}
 @media (max-width:640px){.inc-filters{grid-template-columns:1fr}.inc-row{grid-template-columns:1fr;gap:8px;padding-block-end:10px;border-bottom:1px dashed var(--line,#ddd)}}
 @media print{
-  body:has(:is(#tab-incoming,#tab-uploads):not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
-  body:has(:is(#tab-incoming,#tab-uploads):not([hidden])){display:block;background:#fff}
+  body:has(:is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry):not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
+  body:has(:is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry):not([hidden])){display:block;background:#fff}
   .inc-print-head{display:block;margin-block-end:12px}
-  :is(#tab-incoming,#tab-uploads) .table-card{box-shadow:none;overflow:visible}
-  :is(#tab-incoming,#tab-uploads) .tbl :is(td,th){border:1px solid #999;padding:6px 8px}
+  :is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry) .table-card{box-shadow:none;overflow:visible}
+  :is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry) .tbl :is(td,th){border:1px solid #999;padding:6px 8px}
   .inc-link{color:inherit;text-decoration:none}
 }

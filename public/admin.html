@@ -39,12 +39,15 @@
       <button class="side-close" id="sideClose" aria-label="Close menu" type="button">&times;</button>
     </div>
     <nav class="side-nav">
+      <button class="navlink" data-tab="today" id="todayNav" hidden><span class="ni">☀</span><span data-i18n="today_page">Today</span></button>
       <button class="navlink active" data-tab="clients"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M3 5h6l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 4v10h18V9H3Z"/></svg></span><span data-i18n="clients">Clients</span></button>
       <button class="navlink" data-tab="inbox"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M3 3h18a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 10 3.2 3.2H9l1-1h4l1 1h2.8L21 13V5H3v8Z"/></svg></span><span data-i18n="inbox">Inbox</span><span class="nav-badge" id="inboxBadge" hidden></span></button>
       <button class="navlink" data-tab="messages" id="messagesNav" hidden><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 1-2Zm0 2v12.2L7.3 16H20V5H4Zm3 3h10v1.6H7V8Zm0 3.4h7V13H7v-1.6Z"/></svg></span><span data-i18n="messages">Messages</span><span class="nav-badge" id="messagesBadge" hidden></span></button>
       <button class="navlink" data-tab="files"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V7h3.5L13 3.5ZM7 12h10v1.6H7V12Zm0 3.4h10V17H7v-1.6Z"/></svg></span><span data-i18n="all_files">All files</span></button>
       <button class="navlink" data-tab="incoming" id="incomingNav" hidden><span class="ni">⇩</span><span data-i18n="incoming">Incoming register</span></button>
       <button class="navlink" data-tab="uploads" id="uploadsNav" hidden><span class="ni">⇧</span><span data-i18n="uploads_report">Daily uploads report</span></button>
+      <button class="navlink" data-tab="missing" id="missingNav" hidden><span class="ni">✗</span><span data-i18n="missing_report">Missing documents</span></button>
+      <button class="navlink" data-tab="expiry" id="expiryNav" hidden><span class="ni">⏳</span><span data-i18n="expiry_dates">Expiry dates</span><span class="nav-badge" id="expiryBadge" hidden></span></button>
       <button class="navlink" data-tab="admins" id="adminsNav"><span class="ni">⚙</span><span data-i18n="admins_permissions">Admins & permissions</span></button>
       <button class="navlink" data-tab="settings" id="settingsNav"><span class="ni">✦</span><span data-i18n="portal_settings">Portal settings</span></button>
     </nav>
@@ -172,6 +175,50 @@
         <div class="card table-card inc-scroll"><table class="tbl" id="upTbl"></table><div class="empty" id="upEmpty" hidden></div></div>
       </section>
 
+      <section class="tab" id="tab-today" hidden><div class="today-grid" id="todayCards"></div></section>
+
+      <section class="tab" id="tab-missing" hidden>
+        <form class="card inc-card inc-noprint" id="missFilter">
+          <h2 data-i18n="missing_report">Missing documents</h2><p class="muted" data-i18n="miss_hint">Counts the files inside the standard folders.</p>
+          <div class="inc-filters">
+            <label class="field"><span data-i18n="central_account">Central account</span><select class="input" id="missGroup"></select></label>
+            <label class="field"><span data-i18n="taxpayer_name">Taxpayer name</span><input class="input" id="missName" list="incNames" maxlength="120" autocomplete="off"></label>
+            <label class="field"><span data-i18n="miss_year">Tax year</span><select class="input" id="missYear"></select></label>
+            <label class="field"><span data-i18n="miss_show">Show</span><select class="input" id="missShow"></select></label>
+          </div>
+          <div class="toolbar-actions"><button class="btn primary" type="submit" data-i18n="show_report">Show report</button><button class="btn ghost" type="button" id="missPrint" data-i18n="print_report">Print / PDF</button></div>
+        </form>
+        <div class="inc-print-head"><h2 id="missPrintTitle"></h2><p id="missPrintSub"></p></div>
+        <p class="muted inc-noprint" id="missCount"></p>
+        <div class="card table-card inc-scroll" id="missGroupsCard" style="margin-block-end:16px" hidden><table class="tbl" id="missGroupsTbl"></table></div>
+        <div class="card table-card inc-scroll"><table class="tbl" id="missTbl"></table><div class="empty" id="missEmpty" hidden></div></div>
+      </section>
+
+      <section class="tab" id="tab-expiry" hidden>
+        <form class="card inc-card inc-noprint" id="expForm" hidden>
+          <h2 data-i18n="exp_add">Add an expiry date</h2>
+          <div class="inc-filters">
+            <label class="field"><span data-i18n="taxpayer_name">Taxpayer name</span><select class="input" id="expClient" required></select></label>
+            <label class="field"><span data-i18n="exp_doc">Document</span><input class="input" id="expDoc" list="expDocs" maxlength="120" autocomplete="off" required></label>
+            <label class="field"><span data-i18n="exp_date">Expires on</span><input class="input" id="expDate" type="date" required></label>
+            <label class="field"><span data-i18n="incoming_notes">Notes</span><input class="input" id="expNotes" maxlength="300"></label>
+          </div>
+          <datalist id="expDocs"></datalist>
+          <button class="btn primary" type="submit" data-i18n="incoming_save">Save</button>
+        </form>
+        <form class="card inc-card inc-noprint" id="expFilter">
+          <h2 data-i18n="expiry_dates">Expiry dates</h2>
+          <div class="inc-filters">
+            <label class="field"><span data-i18n="central_account">Central account</span><select class="input" id="expGroup"></select></label>
+            <label class="field"><span data-i18n="taxpayer_name">Taxpayer name</span><input class="input" id="expName" list="incNames" maxlength="120" autocomplete="off"></label>
+            <label class="field"><span data-i18n="status">Status</span><select class="input" id="expState"></select></label>
+          </div>
+          <div class="toolbar-actions"><button class="btn primary" type="submit" data-i18n="show_report">Show report</button><button class="btn ghost" type="button" id="expPrint" data-i18n="print_report">Print / PDF</button></div>
+        </form>
+        <div class="inc-print-head"><h2 id="expPrintTitle"></h2><p id="expPrintSub"></p></div>
+        <div class="card table-card inc-scroll"><table class="tbl" id="expTbl"></table><div class="empty" id="expEmpty" hidden></div></div>
+      </section>
+
       <section class="tab" id="tab-admins" hidden>
         <div class="toolbar"><div><h2 style="margin:0" data-i18n="admins_permissions">Admins & permissions</h2><p class="muted" data-i18n="create_admins_hint">Create admins, choose exactly what they can do, which clients they can see, and when access expires.</p></div><button class="btn primary" id="addAdminBtn" data-i18n="add_admin">+ Add admin</button></div>
         <div class="card table-card"><table class="tbl" id="adminsTbl"></table><div class="empty" id="adminsEmpty" hidden></div></div>
@@ -208,6 +255,7 @@
   <script src="/js/motion-effects.js"></script>
   <script src="/js/incoming.js"></script>
   <script src="/js/folder-template.js"></script>
+  <script src="/js/followup.js"></script>
   <script src="/js/admin.js"></script>
 </body>
 </html>
