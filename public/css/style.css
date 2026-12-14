@@ -562,14 +562,16 @@ body.pf-open{overflow:hidden}
 .up-day td{background:#FBF8EF;font-weight:700}
 
 /* standard folders */
-.ft-row{display:grid;grid-template-columns:2fr 3fr auto 34px;gap:8px 10px;align-items:center;margin-block-end:8px}
-.ft-row>*{min-width:0}
-.ft-bar{display:flex;gap:8px;margin-block-end:18px}.ft-bar[hidden]{display:none}
+.ft-layout{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-block-end:14px}
+.ft-layout summary{cursor:pointer;font-weight:700}.ft-layout[open] summary{margin-block-end:10px}
+.ft-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-block-end:8px}
+.ft-row [data-f=name]{flex:1 1 200px;min-width:0;width:auto}
+.ft-row .check{font-size:12.5px}
+.ft-bar{display:flex;align-items:center;gap:8px;margin-block-end:18px}.ft-bar[hidden]{display:none}
 .ft-all{padding:8px 10px}
 .ft-clients{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 10px;margin-block-end:10px}
 .ft-clients .check{padding:8px 0;border-block-end:1px solid var(--line-soft)}
 .ft-name{flex:1;min-width:0;overflow-wrap:anywhere}
-@media (max-width:640px){.ft-row{grid-template-columns:1fr auto;padding-block-end:10px;border-block-end:1px dashed var(--line)}.ft-row [data-f=name],.ft-row [data-f=subs]{grid-column:1/-1}}
 @media (max-width:640px){.inc-filters{grid-template-columns:1fr}.inc-row{grid-template-columns:1fr;gap:8px;padding-block-end:10px;border-bottom:1px dashed var(--line,#ddd)}}
 @media print{
   body:has(:is(#tab-incoming,#tab-uploads):not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}

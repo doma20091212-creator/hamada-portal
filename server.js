@@ -166,12 +166,30 @@ function zipDosTime(date = new Date()) {
   return { time, day };
 }
 
-async function getFolderZipEntries(folderId, clientId) {
-  const folders=await db.all(`WITH RECURSIVE tree AS (SELECT id,parent_id,name FROM folders WHERE id=$1 AND client_id=$2 UNION ALL SELECT f.id,f.parent_id,f.name FROM folders f JOIN tree t ON f.parent_id=t.id WHERE f.client_id=$2) SELECT id,parent_id,name FROM tree`,[folderId,clientId]);
+// What this client may see: not inside an office-only folder and, when the office limited
+// them to chosen folders, inside one of those. Files outside every folder are visible.
+async function clientFolderFilter(clientId) {
+  const folders = new Map((await db.all(`SELECT id, parent_id, staff_only FROM folders WHERE client_id=$1`, [clientId])).map((f) => [f.id, f]));
+  const chosen = new Set((await db.all(`SELECT folder_id FROM client_folder_access WHERE client_id=$1`, [clientId])).map((r) => r.folder_id));
+  return (folderId) => {
+    if (!folderId) return true;
+    let allowed = !chosen.size;
+    const seen = new Set();
+    for (let f = folders.get(folderId); f && !seen.has(f.id); f = folders.get(f.parent_id)) {
+      if (f.staff_only) return false;
+      if (chosen.has(f.id)) allowed = true;
+      seen.add(f.id);
+    }
+    return allowed;
+  };
+}
+
+async function getFolderZipEntries(folderId, clientId, canSee = () => true) {
+  const folders=(await db.all(`WITH RECURSIVE tree AS (SELECT id,parent_id,name FROM folders WHERE id=$1 AND client_id=$2 UNION ALL SELECT f.id,f.parent_id,f.name FROM folders f JOIN tree t ON f.parent_id=t.id WHERE f.client_id=$2) SELECT id,parent_id,name FROM tree`,[folderId,clientId])).filter(f=>canSee(f.id));
   if(!folders.length)return null;
   const names=new Map(folders.map(f=>[f.id,f.name])); const parents=new Map(folders.map(f=>[f.id,f.parent_id]));
   const root=folders.find(f=>f.id===folderId); const rel=(fid)=>{const a=[];let cur=fid;while(cur&&cur!==folderId){a.unshift(names.get(cur));cur=parents.get(cur);}return a.length?a.join('/')+'/':'';};
-  const rows=await db.all(`WITH RECURSIVE tree AS (SELECT id FROM folders WHERE id=$1 AND client_id=$2 UNION ALL SELECT f.id FROM folders f JOIN tree t ON f.parent_id=t.id WHERE f.client_id=$2) SELECT fi.id,fi.name,fi.stored,fi.created_at,fi.folder_id FROM files fi JOIN tree t ON t.id=fi.folder_id WHERE fi.client_id=$2 ORDER BY fi.created_at,fi.id`,[folderId,clientId]);
+  const rows=(await db.all(`WITH RECURSIVE tree AS (SELECT id FROM folders WHERE id=$1 AND client_id=$2 UNION ALL SELECT f.id FROM folders f JOIN tree t ON f.parent_id=t.id WHERE f.client_id=$2) SELECT fi.id,fi.name,fi.stored,fi.created_at,fi.folder_id FROM files fi JOIN tree t ON t.id=fi.folder_id WHERE fi.client_id=$2 ORDER BY fi.created_at,fi.id`,[folderId,clientId])).filter(f=>canSee(f.folder_id));
   const folderEntries=folders.filter(f=>f.id!==folderId).map(f=>({directory:true,name:f.name,path:rel(f.id)})).filter(x=>x.path);
   return { root, entries: [...folderEntries, ...rows.map(f=>({...f,path:rel(f.folder_id)+f.name}))] };
 }
@@ -403,12 +421,16 @@ function requirePortfolio(req, res, next) {
 
 app.get('/api/portfolio/companies', requirePortfolio, async (req, res) => {
   const companies = await db.all(`
-    SELECT u.id, u.name, u.name_ar,
-           (SELECT COUNT(*)::int FROM files f WHERE f.client_id=u.id AND f.inbox=0) AS nfiles,
-           (SELECT MAX(f.created_at) FROM files f WHERE f.client_id=u.id AND f.inbox=0) AS last_file_at
+    SELECT u.id, u.name, u.name_ar
     FROM portfolio_clients p JOIN users u ON u.id=p.client_id
     WHERE p.portfolio_id=$1 AND u.role='client' AND u.active=1
     ORDER BY u.name`, [req.actor.id]);
+  for (const c of companies) {
+    const canSee = await clientFolderFilter(c.id);
+    const files = (await db.all(`SELECT folder_id, created_at FROM files WHERE client_id=$1 AND inbox=0 ORDER BY created_at DESC`, [c.id])).filter((f) => canSee(f.folder_id));
+    c.nfiles = files.length;
+    c.last_file_at = files.length ? files[0].created_at : null;
+  }
   res.json({ owner: pubUser(req.actor), active_company: req.user.role === 'client' ? req.user.id : null, companies });
 });
 
@@ -478,7 +500,8 @@ app.get('/api/me', requireClient, async (req, res) => {
     GROUP BY ft.id,ft.parent_id,ft.name,ft.sort_order,ft.order_path
     ORDER BY ft.order_path
   `,[me.id]);
-  res.json({ user: pubUser(me), files, sent, folders });
+  const canSee = await clientFolderFilter(me.id);
+  res.json({ user: pubUser(me), files: files.filter((f) => canSee(f.folder_id)), sent, folders: folders.filter((f) => canSee(f.id)) });
 });
 
 app.get('/api/me/files', requireClient, async (req, res) => {
@@ -524,7 +547,8 @@ app.get('/api/me/files', requireClient, async (req, res) => {
       )
     GROUP BY f.id ORDER BY f.parent_id NULLS FIRST,f.sort_order,f.name
   `,[me.id]);
-  res.json({ user: pubUser(me), files, sent, folders });
+  const canSee = await clientFolderFilter(me.id);
+  res.json({ user: pubUser(me), files: files.filter((f) => canSee(f.folder_id)), sent, folders: folders.filter((f) => canSee(f.id)) });
 });
 
 app.post('/api/me/send', requireClient, withUpload, async (req, res) => {
@@ -701,7 +725,7 @@ app.get('/api/admin/client-folders/:id', requireAdmin, async (req, res) => {
        SELECT f.id,f.client_id,f.parent_id,f.name,f.sort_order,f.drive_id,(ft.folder_path || ' / ' || f.name) AS folder_path,ft.order_path || ARRAY[f.sort_order,f.id]::int[]
        FROM folders f JOIN folder_tree ft ON f.parent_id=ft.id WHERE f.client_id=$1
      )
-     SELECT ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,COUNT(fi.id)::int AS file_count
+     SELECT ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,(SELECT x.staff_only FROM folders x WHERE x.id=ft.id) AS staff_only,COUNT(fi.id)::int AS file_count
      FROM folder_tree ft LEFT JOIN files fi ON fi.folder_id=ft.id GROUP BY ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,ft.order_path
      ORDER BY ft.order_path`, [id]);
 
@@ -732,7 +756,7 @@ app.get('/api/admin/clients/:id/files', requireAdmin, async (req, res) => {
        SELECT f.id,f.client_id,f.parent_id,f.name,f.sort_order,f.drive_id,(ft.folder_path || ' / ' || f.name) AS folder_path,ft.order_path || ARRAY[f.sort_order,f.id]::int[]
        FROM folders f JOIN folder_tree ft ON f.parent_id=ft.id WHERE f.client_id=$1
      )
-     SELECT ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,COUNT(fi.id)::int AS file_count
+     SELECT ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,(SELECT x.staff_only FROM folders x WHERE x.id=ft.id) AS staff_only,COUNT(fi.id)::int AS file_count
      FROM folder_tree ft LEFT JOIN files fi ON fi.folder_id=ft.id GROUP BY ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,ft.order_path
      ORDER BY ft.order_path`, [id]);
 
@@ -1052,15 +1076,17 @@ app.get('/api/client/download-selected', requireAuth, async (req,res)=>{
   if(req.user.role!=='client')return res.status(403).json({error:'not_allowed'});
   let folderIds=[],fileIds=[]; try{folderIds=JSON.parse(String(req.query.folder_ids||'[]'));fileIds=JSON.parse(String(req.query.file_ids||'[]'));}catch(_){return res.status(400).json({error:'invalid_ids'});}
   folderIds=[...new Set((Array.isArray(folderIds)?folderIds:[]).map(Number).filter(Number.isInteger))].slice(0,50); fileIds=[...new Set((Array.isArray(fileIds)?fileIds:[]).map(Number).filter(Number.isInteger))].slice(0,100);
-  const entries=[]; for(const id of folderIds){const data=await getFolderZipEntries(id,req.user.id);if(data)entries.push(...data.entries.map(x=>({...x,path:`${data.root.name}/${x.path}`})));}
-  if(fileIds.length){const rows=await db.all(`SELECT id,name,stored,created_at FROM files WHERE client_id=$1 AND inbox=0 AND id=ANY($2::int[])`,[req.user.id,fileIds]);entries.push(...rows.map(f=>({...f,path:f.name})));}
+  const canSee=await clientFolderFilter(req.user.id);
+  const entries=[]; for(const id of folderIds){const data=canSee(id)?await getFolderZipEntries(id,req.user.id,canSee):null;if(data)entries.push(...data.entries.map(x=>({...x,path:`${data.root.name}/${x.path}`})));}
+  if(fileIds.length){const rows=(await db.all(`SELECT id,name,stored,created_at,folder_id FROM files WHERE client_id=$1 AND inbox=0 AND id=ANY($2::int[])`,[req.user.id,fileIds])).filter(f=>canSee(f.folder_id));entries.push(...rows.map(f=>({...f,path:f.name})));}
   if(!entries.length)return res.status(404).json({error:'not_found'}); await sendZip(res,entries,'selected-items');
 });
 
 app.get('/api/folder/:id/download', requireAuth, async (req,res)=>{
   const id=parseInt(req.params.id,10); const folder=await db.get(`SELECT * FROM folders WHERE id=$1`,[id]); if(!folder)return res.status(404).json({error:'not_found'});
-  if(req.user.role==='admin'){if(!(await can(db,req.user,'view_files',folder.client_id)))return res.status(403).json({error:'not_allowed'});} else if(folder.client_id!==req.user.id || !(await can(db,req.user,'view_files',folder.client_id))) return res.status(403).json({error:'not_allowed'});
-  const data=await getFolderZipEntries(id,folder.client_id); if(!data)return res.status(404).json({error:'not_found'}); if(!data.entries.length)return res.status(400).json({error:'folder_empty'}); await sendZip(res,data.entries,folder.name);
+  if(req.user.role==='admin'){if(!(await can(db,req.user,'view_files',folder.client_id)))return res.status(403).json({error:'not_allowed'});} else if(folder.client_id!==req.user.id) return res.status(403).json({error:'not_allowed'});
+  const canSee=req.user.role==='admin'?undefined:await clientFolderFilter(folder.client_id); if(canSee&&!canSee(id))return res.status(403).json({error:'not_allowed'});
+  const data=await getFolderZipEntries(id,folder.client_id,canSee); if(!data)return res.status(404).json({error:'not_found'}); if(!data.entries.length)return res.status(400).json({error:'folder_empty'}); await sendZip(res,data.entries,folder.name);
 });
 
 app.get('/api/admin/files/download-selected', requireAdmin, async (req,res)=>{
@@ -1079,7 +1105,7 @@ app.get('/api/admin/clients/:id/folders', requireAdmin, async (req,res)=>{
        SELECT f.id,f.client_id,f.parent_id,f.name,f.sort_order,f.drive_id,(ft.folder_path || ' / ' || f.name) AS folder_path,ft.order_path || ARRAY[f.sort_order,f.id]::int[]
        FROM folders f JOIN folder_tree ft ON f.parent_id=ft.id WHERE f.client_id=$1
      )
-     SELECT ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,COUNT(fi.id)::int AS file_count
+     SELECT ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,(SELECT x.staff_only FROM folders x WHERE x.id=ft.id) AS staff_only,COUNT(fi.id)::int AS file_count
      FROM folder_tree ft LEFT JOIN files fi ON fi.folder_id=ft.id GROUP BY ft.id,ft.client_id,ft.parent_id,ft.name,ft.sort_order,ft.drive_id,ft.folder_path,ft.order_path
      ORDER BY ft.order_path`,[cid]); res.json({folders});
 });
@@ -1370,119 +1396,236 @@ app.delete('/api/admin/client-groups/:id', requireAdmin, async (req,res)=>{
 });
 
 /* ------------------------------ standard folders ------------------------------ */
-const TEMPLATE_KEY = 'folders.template';
-const DEFAULT_TEMPLATE = [
-  { name: 'المستندات القانونية', subs: ['السجل التجاري', 'البطاقة الضريبية', 'التوكيلات'], yearly: false },
-  { name: 'ضريبة الدخل', subs: [], yearly: true },
-  { name: 'القيمة المضافة', subs: [], yearly: true },
-  { name: 'كسب العمل', subs: [], yearly: true },
-  { name: 'التأمينات', subs: [], yearly: false },
-  { name: 'الميزانيات', subs: [], yearly: false },
-  { name: 'الوارد', subs: [], yearly: false },
+// Sections at the top of every client; a yearly section holds one folder per tax year
+// and repeats its items inside each. "internal" folders are hidden from the client.
+const LAYOUT_KEY = 'folders.layout';
+const YEAR_KEY = 'folders.year';
+const leaf = (name, internal = false, items = []) => ({ name, internal, items: items.map((n) => leaf(n)) });
+const DEFAULT_LAYOUT = [
+  { ...leaf('1. المستندات القانونية', false, ['السجل التجاري', 'البطاقة الضريبية', 'عقد التأسيس', 'التوكيلات']), yearly: false },
+  {
+    name: '2. السنوات الضريبية', internal: false, yearly: true,
+    items: [
+      leaf('إقرار الدخل'),
+      leaf('إقرارات القيمة المضافة'),
+      leaf('إقرارات المرتبات والتأمينات الاجتماعية'),
+      leaf('القوائم المالية السنوية'),
+      leaf('تحليل الفاتورة الإلكترونية وتحليلات الفترة', true),
+      leaf('الفواتير والرسائل الاستيرادية', false, ['فواتير المبيعات', 'فواتير المشتريات', 'الرسائل الاستيرادية']),
+    ],
+  },
+  { ...leaf('3. الفحوصات الضريبية', true, ['فحوصات ضريبة الدخل', 'فحوصات القيمة المضافة', 'فحوصات ضريبة المرتبات', 'فحوصات مكافحة التهرب الضريبي']), yearly: false },
 ];
-// Same spelling rules as foldName(), so an existing folder is reused instead of duplicated.
-const foldText = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 
-async function folderTemplate() {
-  const row = await db.get(`SELECT value FROM portal_settings WHERE key=$1`, [TEMPLATE_KEY]);
+const cairoYear = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric' }).format(new Date()));
+const currentYearName = (year) => `الحالي ${year}`;
+
+// Compares names regardless of hamza / taa marbuta spelling, leading "1." numbering, Arabic
+// digits and the "الحالي" mark, so an existing folder is reused instead of duplicated.
+function foldText(s) {
+  const v = String(s || '').trim().replace(/\s+/g, ' ').toLowerCase()
+    .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/^\d{1,2}\s*[.)]\s*/, '');
+  const year = v.match(/^(?:الحالي[ه]? )?\(?(\d{4})\)?(?: \(?الحالي[ه]?\)?)?$/);
+  return year ? year[1] : v;
+}
+
+async function folderLayout() {
+  const row = await db.get(`SELECT value FROM portal_settings WHERE key=$1`, [LAYOUT_KEY]);
   if (row) { try { return JSON.parse(row.value); } catch { /* unreadable: use the default */ } }
-  return DEFAULT_TEMPLATE;
+  return DEFAULT_LAYOUT;
 }
 
-function templatePaths(template, year) {
-  return template.flatMap((f) => (f.subs.length ? f.subs.map((s) => [f.name, s]) : [[f.name]]).map((p) => (f.yearly ? [...p, String(year)] : p)));
+// The layout as plain nested folders, newest year first.
+function layoutTree(layout, from, current) {
+  return layout.map((section) => {
+    if (!section.yearly) return section;
+    const items = [];
+    for (let y = current; y >= from; y--) items.push({ name: y === current ? currentYearName(y) : String(y), internal: false, order: 3000 - y, items: section.items });
+    return { ...section, items };
+  });
 }
 
-const templateYear = (value) => { const y = Number(value); return Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : null; };
+const templateFrom = (value) => { const y = Number(value); return Number.isInteger(y) && y >= 2000 && y <= cairoYear() ? y : null; };
 
-// Walks the layout over one client's folders. create(name, parent) makes a missing
+// Walks the tree over one client's folders. create(node, parent, internal) makes a missing
 // folder; without it the missing ones are only counted.
-async function walkTemplate(paths, folders, create) {
-  const key = (parentId, name) => `${parentId || 0}|${foldText(name)}`;
+async function walkLayout(tree, folders, create) {
+  const key = (parent, name) => `${parent ? parent.id : 0}|${foldText(name)}`;
   const known = new Map();
-  for (const f of folders) if (!known.has(key(f.parent_id, f.name))) known.set(key(f.parent_id, f.name), f);
+  for (const f of folders) { const k = `${f.parent_id || 0}|${foldText(f.name)}`; if (!known.has(k)) known.set(k, f); }
   let missing = 0;
-  for (const parts of paths) {
-    let parent = null;
-    for (const name of parts) {
-      const k = key(parent && parent.id, name);
-      if (!known.has(k)) {
+  const visit = async (nodes, parent, hidden) => {
+    for (const node of nodes) {
+      const internal = hidden || !!node.internal;
+      let folder = known.get(key(parent, node.name));
+      if (!folder) {
         missing++;
-        known.set(k, create ? await create(name, parent) : { id: `new${missing}`, name });
+        folder = create ? await create(node, parent, internal) : { id: `new${missing}` };
       }
-      parent = known.get(k);
+      await visit(node.items || [], folder, internal);
+    }
+  };
+  await visit(tree, null, false);
+  return missing;
+}
+
+// Drive refuses bursts of writes; wait a little and try again before giving up.
+async function driveRetry(fn) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await fn(); } catch (e) {
+      const status = e && e.response && e.response.status;
+      const busy = status === 429 || status >= 500 || (status === 403 && /rate/i.test(JSON.stringify(e.response.data || '')));
+      if (!busy || attempt >= 3) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
     }
   }
-  return missing;
+}
+
+// Only adds what is missing; nothing is moved or deleted. The one rename is ours: last
+// year's "الحالي 2026" becomes "2026". Stops at the deadline and reports what is left.
+const buildingFolders = new Set();
+async function buildStandardFolders(clientId, layout, from, deadline) {
+  if (buildingFolders.has(clientId)) throw Object.assign(new Error('template_busy'), { code: 'template_busy' });
+  buildingFolders.add(clientId);
+  let created = 0;
+  try {
+    const client = await db.get(`SELECT name, name_ar, drive_folder_id FROM users WHERE id=$1`, [clientId]);
+    const load = () => db.all(`SELECT id, parent_id, name, drive_id FROM folders WHERE client_id=$1 ORDER BY id`, [clientId]);
+    const current = cairoYear();
+    const tree = layoutTree(layout, from, current);
+    const folders = await load();
+
+    for (const section of layout.filter((s) => s.yearly)) {
+      const home = folders.find((f) => !f.parent_id && foldText(f.name) === foldText(section.name));
+      const years = home ? folders.filter((f) => f.parent_id === home.id) : [];
+      for (const f of years) {
+        const year = foldText(f.name);
+        if (f.name !== currentYearName(year) || Number(year) >= current || years.some((x) => x.name === year)) continue;
+        await driveRetry(() => renameFolder(f.drive_id, year));
+        await db.run(`UPDATE folders SET name=$1, updated_at=NOW() WHERE id=$2`, [year, f.id]);
+        f.name = year;
+      }
+    }
+
+    let home = client.drive_folder_id;
+    const outOfTime = {};
+    try {
+      await walkLayout(tree, folders, async (node, parent, internal) => {
+        if (Date.now() > deadline) throw outOfTime;
+        if (!parent && !home) {
+          home = (await driveRetry(() => createFolder(client.name_ar || client.name, process.env.GOOGLE_DRIVE_FOLDER_ID))).id;
+          await db.run(`UPDATE users SET drive_folder_id=$1 WHERE id=$2`, [home, clientId]);
+        }
+        const drive = await driveRetry(() => createFolder(node.name, parent ? parent.drive_id : home));
+        try {
+          const r = await db.run(`INSERT INTO folders(client_id,parent_id,name,sort_order,drive_id,staff_only) VALUES($1,$2,$3,COALESCE($5::int,(SELECT COALESCE(MAX(sort_order),0)+1 FROM folders WHERE client_id=$1 AND parent_id IS NOT DISTINCT FROM $2)),$4,$6) RETURNING id, parent_id, name, drive_id`, [clientId, parent ? parent.id : null, node.name, drive.id, node.order || null, internal]);
+          created++;
+          return r.rows[0];
+        } catch (e) {
+          try { await deleteFile(drive.id); } catch (cleanErr) { console.error('[Drive] cleanup after folder insert failure:', cleanErr.message); }
+          throw e;
+        }
+      });
+    } catch (e) { if (e !== outOfTime) throw e; }
+    return { created, remaining: await walkLayout(tree, await load()) };
+  } finally {
+    buildingFolders.delete(clientId);
+  }
+}
+
+// On 1 January every client who has the yearly section gets the new year on their own.
+// Checked hourly and at startup (the host may be asleep at midnight); unfinished work is retried.
+let rollingOver = false;
+async function rolloverYear() {
+  if (rollingOver) return;
+  rollingOver = true;
+  try {
+    const year = cairoYear();
+    const done = await db.get(`SELECT value FROM portal_settings WHERE key=$1`, [YEAR_KEY]);
+    if (done && done.value === String(year)) return;
+    const yearly = (await folderLayout()).filter((s) => s.yearly);
+    const names = new Set(yearly.map((s) => foldText(s.name)));
+    const roots = await db.all(`SELECT client_id, name FROM folders WHERE parent_id IS NULL ORDER BY client_id`);
+    const clientIds = [...new Set(roots.filter((f) => names.has(foldText(f.name))).map((f) => f.client_id))];
+    let failed = 0, created = 0;
+    for (const id of clientIds) {
+      try { created += (await buildStandardFolders(id, yearly, year, Infinity)).created; } catch (e) { failed++; console.error(`[folders] new year for client ${id}:`, e.message); }
+    }
+    if (created) await audit({}, 'folder_year_created', 'settings', null, { year, created, clients: clientIds.length, failed });
+    if (!failed) await db.run(`INSERT INTO portal_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`, [YEAR_KEY, String(year)]);
+  } catch (e) {
+    console.error('[folders] year rollover:', e.message);
+  } finally {
+    rollingOver = false;
+  }
 }
 
 app.get('/api/admin/folder-template', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'manage_folders'))) return res.status(403).json({ error: 'permission_denied' });
-  const year = templateYear(req.query.year);
-  if (!year) return res.status(400).json({ error: 'invalid_data' });
-  const template = await folderTemplate();
+  const from = templateFrom(req.query.from);
+  if (!from) return res.status(400).json({ error: 'invalid_data' });
+  const layout = await folderLayout();
   const scope = await adminClientScope(req);
   const clients = (await db.all(`SELECT id FROM users WHERE role='client' ORDER BY id`)).filter((c) => inScope(scope, [c.id]));
   const byClient = new Map(clients.map((c) => [c.id, []]));
   const folders = clients.length ? await db.all(`SELECT id, client_id, parent_id, name FROM folders WHERE client_id=ANY($1::int[]) ORDER BY id`, [clients.map((c) => c.id)]) : [];
   for (const f of folders) byClient.get(f.client_id).push(f);
-  const paths = templatePaths(template, year);
+  const tree = layoutTree(layout, from, cairoYear());
   const out = [];
-  for (const c of clients) out.push({ id: c.id, missing: await walkTemplate(paths, byClient.get(c.id)) });
-  res.json({ template, can_edit: await hasPermission(db, req.user.id, 'settings'), clients: out });
+  for (const c of clients) out.push({ id: c.id, missing: await walkLayout(tree, byClient.get(c.id)) });
+  res.json({ layout, year: cairoYear(), can_edit: await hasPermission(db, req.user.id, 'settings'), clients: out });
 });
+
+// Cleans one level of the layout; null when a name is missing, repeated or there are too many.
+function cleanLayout(list, level = 0) {
+  if (!Array.isArray(list) || list.length > 30) return null;
+  const seen = new Set();
+  const out = [];
+  for (const node of list) {
+    const name = U.sanitizeName(node && node.name, 80).replace(/[\\/:*?"<>|]/g, '').trim();
+    const items = level < 2 ? cleanLayout((node && node.items) || [], level + 1) : [];
+    if (!name || !items || seen.has(foldText(name))) return null;
+    seen.add(foldText(name));
+    out.push({ name, internal: !!node.internal, items, ...(level === 0 ? { yearly: !!node.yearly } : {}) });
+  }
+  return out;
+}
 
 app.put('/api/admin/folder-template', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'settings'))) return res.status(403).json({ error: 'permission_denied' });
-  const list = Array.isArray(req.body?.template) ? req.body.template : [];
-  if (!list.length || list.length > 30) return res.status(400).json({ error: 'invalid_template' });
-  const unique = (names) => { const seen = new Set(); return names.filter((n) => n && !seen.has(foldText(n)) && seen.add(foldText(n))); };
-  const template = list.map((f) => ({
-    name: U.sanitizeFolder(f && f.name),
-    subs: unique((Array.isArray(f && f.subs) ? f.subs : []).slice(0, 20).map(U.sanitizeFolder)),
-    yearly: !!(f && f.yearly),
-  }));
-  if (template.some((f) => !f.name) || unique(template.map((f) => f.name)).length !== template.length) return res.status(400).json({ error: 'invalid_template' });
-  await db.run(`INSERT INTO portal_settings(key,value,updated_by) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_by=EXCLUDED.updated_by,updated_at=NOW()`, [TEMPLATE_KEY, JSON.stringify(template), req.user.id]);
-  await audit(req, 'folder_template_updated', 'settings', null, { folders: template.map((f) => f.name) });
-  res.json({ ok: true, template });
+  const layout = cleanLayout(req.body?.layout);
+  if (!layout || !layout.length) return res.status(400).json({ error: 'invalid_template' });
+  await db.run(`INSERT INTO portal_settings(key,value,updated_by) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_by=EXCLUDED.updated_by,updated_at=NOW()`, [LAYOUT_KEY, JSON.stringify(layout), req.user.id]);
+  await audit(req, 'folder_template_updated', 'settings', null, { folders: layout.map((f) => f.name) });
+  res.json({ ok: true, layout });
 });
 
-// Only adds what is missing; existing folders and files are never renamed, moved or deleted.
-const applyingTemplate = new Set();
 app.post('/api/admin/clients/:id/apply-template', requireAdmin, async (req, res) => {
   const cid = parseInt(req.params.id, 10);
   if (!(await requirePermission(req, res, 'manage_folders', cid))) return res.status(403).json({ error: 'permission_denied' });
-  const year = templateYear(req.body?.year);
-  if (!year) return res.status(400).json({ error: 'invalid_data' });
-  const client = await db.get(`SELECT id, name, name_ar, drive_folder_id FROM users WHERE id=$1 AND role='client'`, [cid]);
-  if (!client) return res.status(404).json({ error: 'not_found' });
-  if (applyingTemplate.has(cid)) return res.status(409).json({ error: 'template_busy' });
-  applyingTemplate.add(cid);
-  let created = 0;
-  try {
-    const folders = await db.all(`SELECT id, parent_id, name, drive_id FROM folders WHERE client_id=$1 ORDER BY id`, [cid]);
-    let home = client.drive_folder_id;
-    await walkTemplate(templatePaths(await folderTemplate(), year), folders, async (name, parent) => {
-      if (!parent && !home) {
-        home = (await createFolder(client.name_ar || client.name, process.env.GOOGLE_DRIVE_FOLDER_ID)).id;
-        await db.run(`UPDATE users SET drive_folder_id=$1 WHERE id=$2`, [home, cid]);
-      }
-      const drive = await createFolder(name, parent ? parent.drive_id : home);
-      try {
-        const r = await db.run(`INSERT INTO folders(client_id,parent_id,name,sort_order,drive_id) VALUES($1,$2,$3,(SELECT COALESCE(MAX(sort_order),0)+1 FROM folders WHERE client_id=$1 AND parent_id IS NOT DISTINCT FROM $2),$4) RETURNING id, parent_id, name, drive_id`, [cid, parent ? parent.id : null, name, drive.id]);
-        created++;
-        return r.rows[0];
-      } catch (e) {
-        try { await deleteFile(drive.id); } catch (cleanErr) { console.error('[Drive] cleanup after folder insert failure:', cleanErr.message); }
-        throw e;
-      }
-    });
-  } finally {
-    applyingTemplate.delete(cid);
-    if (created) await audit(req, 'folder_template_applied', 'client', cid, { year, created });
+  const from = templateFrom(req.body?.from);
+  if (!from) return res.status(400).json({ error: 'invalid_data' });
+  if (!(await db.get(`SELECT id FROM users WHERE id=$1 AND role='client'`, [cid]))) return res.status(404).json({ error: 'not_found' });
+  let result;
+  try { result = await buildStandardFolders(cid, await folderLayout(), from, Date.now() + 20000); } catch (e) {
+    if (e.code === 'template_busy') return res.status(409).json({ error: 'template_busy' });
+    throw e;
   }
-  res.json({ ok: true, created });
+  if (result.created) await audit(req, 'folder_template_applied', 'client', cid, { from, created: result.created });
+  res.json({ ok: true, ...result });
+});
+
+// Show or hide one folder (and everything inside it) from the client.
+app.put('/api/admin/folders/:id/staff-only', requireAdmin, async (req, res) => {
+  const f = await db.get(`SELECT id, client_id, name FROM folders WHERE id=$1`, [req.params.id]);
+  if (!f) return res.status(404).json({ error: 'not_found' });
+  if (!(await requirePermission(req, res, 'manage_folders', f.client_id))) return res.status(403).json({ error: 'permission_denied' });
+  const staffOnly = req.body?.staff_only === true;
+  await db.run(`UPDATE folders SET staff_only=$1, updated_at=NOW() WHERE id=$2`, [staffOnly, f.id]);
+  await audit(req, 'folder_staff_only_changed', 'folder', f.id, { name: f.name, staff_only: staffOnly });
+  res.json({ ok: true, staff_only: staffOnly });
 });
 
 /* ----------------------------- incoming register ----------------------------- */
@@ -1747,7 +1890,7 @@ app.get('/api/file/:id/download', async (req, res) => {
 
   const u = req.user;
   const allowed =
-    u && ((u.role === 'admin' && await can(db, u, 'view_files', f.client_id)) || (u.role === 'client' && ((f.inbox === 0 && f.client_id === u.id) || f.sender_id === u.id)));
+    u && ((u.role === 'admin' && await can(db, u, 'view_files', f.client_id)) || (u.role === 'client' && ((f.inbox === 0 && f.client_id === u.id && (await clientFolderFilter(u.id))(f.folder_id)) || f.sender_id === u.id)));
 
   if (!allowed) return res.status(403).json({ error: 'not_allowed' });
 
@@ -1850,6 +1993,8 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Hamada Portal running on http://0.0.0.0:${PORT}`);
   });
+  rolloverYear();
+  setInterval(rolloverYear, 60 * 60 * 1000).unref();
 }
 
 process.on('unhandledRejection', (err) => console.error('[unhandledRejection]', err));

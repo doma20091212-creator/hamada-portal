@@ -43,7 +43,9 @@
     try {
       const { folders } = await UI.api(`/admin/clients/${clientId}/folders`, { busy: false });
       if (select.dataset.client !== String(clientId)) return; // the taxpayer changed meanwhile
-      select.innerHTML += folders.map((f) => `<option value="${f.id}">${esc(f.folder_path)}</option>`).join('')
+      const byId = new Map(folders.map((f) => [f.id, f]));
+      const officeOnly = (f) => !!f && (f.staff_only || officeOnly(byId.get(f.parent_id)));
+      select.innerHTML += folders.map((f) => `<option value="${f.id}">${esc(f.folder_path)}${officeOnly(f) ? ' 🔒' : ''}</option>`).join('')
         + (perms.folders ? `<option value="${NEW_FOLDER}">${esc(t('inc_new_folder'))}</option>` : '');
       select.value = chosen ? String(chosen) : '';
     } catch (e) { UI.errToast(e); }
