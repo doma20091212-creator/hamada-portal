@@ -540,7 +540,7 @@ body.pf-open{overflow:hidden}
 
 /* incoming register */
 .inc-card{padding:18px 20px;margin-block-end:16px}
-.inc-filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:0 14px}
+.inc-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 14px}
 .inc-filters>*{min-width:0}
 .inc-date{max-width:240px}
 .inc-row{display:grid;grid-template-columns:2fr 2fr 2fr auto;gap:0 10px;align-items:center;margin-block-end:10px}
@@ -548,11 +548,24 @@ body.pf-open{overflow:hidden}
 .inc-row-actions{display:flex;gap:6px}
 .inc-row-actions .iconbtn{font-size:18px;line-height:1;width:34px;height:34px}
 .inc-print-head{display:none}
+.inc-row{border-block-end:1px dashed var(--line,#ddd);padding-block-end:10px}
+.inc-row-doc{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-block-start:8px}
+.inc-row-doc .btn{cursor:pointer;position:relative}
+.inc-file{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer;font-size:0}
+.inc-file-names{font-size:13px;overflow-wrap:anywhere}.inc-warn{color:#B23B31}
+.inc-place{display:flex;align-items:center;gap:8px;font-size:13px}.inc-place[hidden]{display:none}.inc-place .input{min-width:180px;max-width:100%;width:auto}
+.inc-scroll{overflow-x:auto}
+.inc-doc{margin-block-end:6px}.inc-doc-name{display:flex;align-items:center;gap:4px}.inc-doc .cell-sub svg{width:12px;height:12px;vertical-align:-2px}
+.inc-link{background:none;border:0;padding:0;font:inherit;color:#2A5C99;text-decoration:underline;cursor:pointer;text-align:start;overflow-wrap:anywhere}
+.inc-modes{display:flex;flex-wrap:wrap;gap:8px 20px;margin-block-end:14px}
+.inc-pick{max-height:260px;overflow:auto;margin-block-start:10px;display:grid;gap:8px}
+.up-day td{background:#FBF8EF;font-weight:700}
 @media (max-width:640px){.inc-filters{grid-template-columns:1fr}.inc-row{grid-template-columns:1fr;gap:8px;padding-block-end:10px;border-bottom:1px dashed var(--line,#ddd)}}
 @media print{
-  body:has(#tab-incoming:not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
-  body:has(#tab-incoming:not([hidden])){display:block;background:#fff}
+  body:has(:is(#tab-incoming,#tab-uploads):not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
+  body:has(:is(#tab-incoming,#tab-uploads):not([hidden])){display:block;background:#fff}
   .inc-print-head{display:block;margin-block-end:12px}
-  #tab-incoming .table-card{box-shadow:none;overflow:visible}
-  #tab-incoming .tbl td,#tab-incoming .tbl th{border:1px solid #999;padding:6px 8px}
+  :is(#tab-incoming,#tab-uploads) .table-card{box-shadow:none;overflow:visible}
+  :is(#tab-incoming,#tab-uploads) .tbl :is(td,th){border:1px solid #999;padding:6px 8px}
+  .inc-link{color:inherit;text-decoration:none}
 }
