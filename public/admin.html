@@ -87,7 +87,7 @@
         <div id="companiesPanel">
         <div class="toolbar">
           <div class="search"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg><input id="clientSearch" class="input plain" data-i18n-ph="search_clients" placeholder="Search clients…" autocomplete="off"></div>
-          <div class="toolbar-actions"><button class="btn primary" id="addClientBtn"><span class="plus">+</span><span data-i18n="new_client">New client</span></button></div>
+          <div class="toolbar-actions"><button class="btn ghost" id="folderTemplateBtn" data-i18n="ft_title" hidden>Standard folders</button><button class="btn primary" id="addClientBtn"><span class="plus">+</span><span data-i18n="new_client">New client</span></button></div>
         </div>
         <div class="folder-chips" id="clientGroupChips"></div>
         <div id="clientsSelectionBar" class="selection-bar" hidden></div><div class="card table-card"><table class="tbl" id="clientsTbl"></table><div class="empty" id="clientsEmpty" hidden></div></div>
@@ -207,6 +207,7 @@
   <script src="/js/common.js"></script>
   <script src="/js/motion-effects.js"></script>
   <script src="/js/incoming.js"></script>
+  <script src="/js/folder-template.js"></script>
   <script src="/js/admin.js"></script>
 </body>
 </html>

@@ -1369,6 +1369,122 @@ app.delete('/api/admin/client-groups/:id', requireAdmin, async (req,res)=>{
   await audit(req,'client_group_deleted','client_group',id,{}); res.json({ok:true});
 });
 
+/* ------------------------------ standard folders ------------------------------ */
+const TEMPLATE_KEY = 'folders.template';
+const DEFAULT_TEMPLATE = [
+  { name: 'المستندات القانونية', subs: ['السجل التجاري', 'البطاقة الضريبية', 'التوكيلات'], yearly: false },
+  { name: 'ضريبة الدخل', subs: [], yearly: true },
+  { name: 'القيمة المضافة', subs: [], yearly: true },
+  { name: 'كسب العمل', subs: [], yearly: true },
+  { name: 'التأمينات', subs: [], yearly: false },
+  { name: 'الميزانيات', subs: [], yearly: false },
+  { name: 'الوارد', subs: [], yearly: false },
+];
+// Same spelling rules as foldName(), so an existing folder is reused instead of duplicated.
+const foldText = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+
+async function folderTemplate() {
+  const row = await db.get(`SELECT value FROM portal_settings WHERE key=$1`, [TEMPLATE_KEY]);
+  if (row) { try { return JSON.parse(row.value); } catch { /* unreadable: use the default */ } }
+  return DEFAULT_TEMPLATE;
+}
+
+function templatePaths(template, year) {
+  return template.flatMap((f) => (f.subs.length ? f.subs.map((s) => [f.name, s]) : [[f.name]]).map((p) => (f.yearly ? [...p, String(year)] : p)));
+}
+
+const templateYear = (value) => { const y = Number(value); return Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : null; };
+
+// Walks the layout over one client's folders. create(name, parent) makes a missing
+// folder; without it the missing ones are only counted.
+async function walkTemplate(paths, folders, create) {
+  const key = (parentId, name) => `${parentId || 0}|${foldText(name)}`;
+  const known = new Map();
+  for (const f of folders) if (!known.has(key(f.parent_id, f.name))) known.set(key(f.parent_id, f.name), f);
+  let missing = 0;
+  for (const parts of paths) {
+    let parent = null;
+    for (const name of parts) {
+      const k = key(parent && parent.id, name);
+      if (!known.has(k)) {
+        missing++;
+        known.set(k, create ? await create(name, parent) : { id: `new${missing}`, name });
+      }
+      parent = known.get(k);
+    }
+  }
+  return missing;
+}
+
+app.get('/api/admin/folder-template', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'manage_folders'))) return res.status(403).json({ error: 'permission_denied' });
+  const year = templateYear(req.query.year);
+  if (!year) return res.status(400).json({ error: 'invalid_data' });
+  const template = await folderTemplate();
+  const scope = await adminClientScope(req);
+  const clients = (await db.all(`SELECT id FROM users WHERE role='client' ORDER BY id`)).filter((c) => inScope(scope, [c.id]));
+  const byClient = new Map(clients.map((c) => [c.id, []]));
+  const folders = clients.length ? await db.all(`SELECT id, client_id, parent_id, name FROM folders WHERE client_id=ANY($1::int[]) ORDER BY id`, [clients.map((c) => c.id)]) : [];
+  for (const f of folders) byClient.get(f.client_id).push(f);
+  const paths = templatePaths(template, year);
+  const out = [];
+  for (const c of clients) out.push({ id: c.id, missing: await walkTemplate(paths, byClient.get(c.id)) });
+  res.json({ template, can_edit: await hasPermission(db, req.user.id, 'settings'), clients: out });
+});
+
+app.put('/api/admin/folder-template', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'settings'))) return res.status(403).json({ error: 'permission_denied' });
+  const list = Array.isArray(req.body?.template) ? req.body.template : [];
+  if (!list.length || list.length > 30) return res.status(400).json({ error: 'invalid_template' });
+  const unique = (names) => { const seen = new Set(); return names.filter((n) => n && !seen.has(foldText(n)) && seen.add(foldText(n))); };
+  const template = list.map((f) => ({
+    name: U.sanitizeFolder(f && f.name),
+    subs: unique((Array.isArray(f && f.subs) ? f.subs : []).slice(0, 20).map(U.sanitizeFolder)),
+    yearly: !!(f && f.yearly),
+  }));
+  if (template.some((f) => !f.name) || unique(template.map((f) => f.name)).length !== template.length) return res.status(400).json({ error: 'invalid_template' });
+  await db.run(`INSERT INTO portal_settings(key,value,updated_by) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_by=EXCLUDED.updated_by,updated_at=NOW()`, [TEMPLATE_KEY, JSON.stringify(template), req.user.id]);
+  await audit(req, 'folder_template_updated', 'settings', null, { folders: template.map((f) => f.name) });
+  res.json({ ok: true, template });
+});
+
+// Only adds what is missing; existing folders and files are never renamed, moved or deleted.
+const applyingTemplate = new Set();
+app.post('/api/admin/clients/:id/apply-template', requireAdmin, async (req, res) => {
+  const cid = parseInt(req.params.id, 10);
+  if (!(await requirePermission(req, res, 'manage_folders', cid))) return res.status(403).json({ error: 'permission_denied' });
+  const year = templateYear(req.body?.year);
+  if (!year) return res.status(400).json({ error: 'invalid_data' });
+  const client = await db.get(`SELECT id, name, name_ar, drive_folder_id FROM users WHERE id=$1 AND role='client'`, [cid]);
+  if (!client) return res.status(404).json({ error: 'not_found' });
+  if (applyingTemplate.has(cid)) return res.status(409).json({ error: 'template_busy' });
+  applyingTemplate.add(cid);
+  let created = 0;
+  try {
+    const folders = await db.all(`SELECT id, parent_id, name, drive_id FROM folders WHERE client_id=$1 ORDER BY id`, [cid]);
+    let home = client.drive_folder_id;
+    await walkTemplate(templatePaths(await folderTemplate(), year), folders, async (name, parent) => {
+      if (!parent && !home) {
+        home = (await createFolder(client.name_ar || client.name, process.env.GOOGLE_DRIVE_FOLDER_ID)).id;
+        await db.run(`UPDATE users SET drive_folder_id=$1 WHERE id=$2`, [home, cid]);
+      }
+      const drive = await createFolder(name, parent ? parent.drive_id : home);
+      try {
+        const r = await db.run(`INSERT INTO folders(client_id,parent_id,name,sort_order,drive_id) VALUES($1,$2,$3,(SELECT COALESCE(MAX(sort_order),0)+1 FROM folders WHERE client_id=$1 AND parent_id IS NOT DISTINCT FROM $2),$4) RETURNING id, parent_id, name, drive_id`, [cid, parent ? parent.id : null, name, drive.id]);
+        created++;
+        return r.rows[0];
+      } catch (e) {
+        try { await deleteFile(drive.id); } catch (cleanErr) { console.error('[Drive] cleanup after folder insert failure:', cleanErr.message); }
+        throw e;
+      }
+    });
+  } finally {
+    applyingTemplate.delete(cid);
+    if (created) await audit(req, 'folder_template_applied', 'client', cid, { year, created });
+  }
+  res.json({ ok: true, created });
+});
+
 /* ----------------------------- incoming register ----------------------------- */
 // A non-owner admin sees entries of the clients they can access, plus their own entries.
 const INCOMING_SCOPE = (p) => `(r.created_by=${p} OR r.client_id IN (SELECT client_id FROM admin_client_access WHERE admin_id=${p} AND starts_at <= NOW() AND (expires_at IS NULL OR expires_at > NOW())))`;

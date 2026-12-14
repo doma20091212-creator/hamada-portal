@@ -38,6 +38,7 @@
 
     document.querySelectorAll('.navlink').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
     document.getElementById('addClientBtn').onclick = () => clientFormModal(null);
+    document.getElementById('folderTemplateBtn').onclick = () => window.FolderTemplate.open(S.clients);
     const addAdmin = document.getElementById('addAdminBtn'); if (addAdmin) addAdmin.onclick = () => adminFormModal(null);
     const saveSettings = document.getElementById('saveSettingsBtn'); if (saveSettings) saveSettings.onclick = saveSettingsForm;
     document.querySelectorAll('#clientViewSeg [data-view]').forEach((b) => (b.onclick = () => setClientView(b.dataset.view)));
@@ -106,6 +107,7 @@
       const settingsNav = document.getElementById('settingsNav'); if (settingsNav) settingsNav.hidden = !owner && !S.profile.permissions.includes('settings') && !S.profile.permissions.includes('manage_groups');
       const canManageClients = owner || S.profile.permissions.includes('manage_clients');
     const addClient = document.getElementById('addClientBtn'); if (addClient) addClient.hidden = !canManageClients;
+    document.getElementById('folderTemplateBtn').hidden = !has('manage_folders');
     const seg = document.getElementById('clientViewSeg'); if (seg) seg.hidden = !canManageClients;
     } catch (e) { UI.errToast(e); }
   }
