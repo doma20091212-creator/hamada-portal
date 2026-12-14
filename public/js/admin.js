@@ -300,7 +300,7 @@
   function renderClients() {
     renderClientGroupChips();
     const rows = S.clients
-      .filter((c) => UI.searchMatch([c.name, c.name_ar, c.email, c.phone, c.group_name], S.clientQ))
+      .filter((c) => UI.searchMatch([c.name, c.name_ar, c.email, c.phone, c.group_name, c.accountant_name, c.accountant_name_ar], S.clientQ))
       .filter((c) => S.clientGroupFilter === '' || (S.clientGroupFilter === 'base' ? !c.group_id : c.group_id === Number(S.clientGroupFilter)));
     const tbl = document.getElementById('clientsTbl');
     const empty = document.getElementById('clientsEmpty');
@@ -322,6 +322,7 @@
           <td>
             <div class="cell-main">${esc(cname(c))} ${c.active ? '' : `<span class="tag red">${esc(t('disabled'))}</span>`} ${c.group_name ? `<span class="tag gold">${esc(c.group_name)}</span>` : ''} ${portfoliosOf(c.id).map((p) => `<span class="tag blue" title="${esc(t('portfolios_view'))}">${esc(cname(p))}</span>`).join(' ')}</div>
             ${c.name_ar && cname(c) === c.name ? `<div class="cell-sub">${esc(c.name_ar)}</div>` : ''}
+            ${c.accountant_id ? `<div class="cell-sub">${esc(t('accountant'))}: ${esc((window.I18N.lang === 'ar' && c.accountant_name_ar) || c.accountant_name)}</div>` : ''}
           </td>
           <td><div>${esc(c.email)}</div><div class="cell-sub">${esc(c.phone)}</div></td>
           <td>${c.nfiles}</td>
@@ -354,9 +355,37 @@
 
   function renderClientSelectionBar(){
     const el=document.getElementById('clientsSelectionBar'); if(!el)return; const n=S.selectedClients.size; el.hidden=!n; if(!n)return;
-    el.innerHTML=`<span><b>${n}</b> ${esc(t('selected'))}</span><span class="selection-actions">${has('manage_clients')?`<button class="btn danger sm" id="bulkClientDelete">${UI.icon('trash')} ${esc(t('delete_selected'))}</button>`:''}<button class="btn ghost sm" id="clearClientSelection">${esc(t('clear_selection'))}</button></span>`;
+    el.innerHTML=`<span><b>${n}</b> ${esc(t('selected'))}</span><span class="selection-actions">${has('manage_clients')?`<button class="btn primary sm" id="bulkAccountant">${esc(t('set_accountant'))}</button><button class="btn danger sm" id="bulkClientDelete">${UI.icon('trash')} ${esc(t('delete_selected'))}</button>`:''}<button class="btn ghost sm" id="clearClientSelection">${esc(t('clear_selection'))}</button></span>`;
     document.getElementById('clearClientSelection').onclick=()=>{S.selectedClients.clear();renderClients();};
+    const a=document.getElementById('bulkAccountant');if(a)a.onclick=accountantModal;
     const d=document.getElementById('bulkClientDelete');if(d)d.onclick=async()=>{if(!(await UI.confirmBox(`${t('delete_selected')} (${n})`)))return;let ok=0;for(const id of [...S.selectedClients]){try{await UI.api('/admin/clients/'+id,{method:'DELETE'});ok++;}catch(e){UI.errToast(e);}}S.selectedClients.clear();UI.toast(`${ok} ${t('deleted')}`,'ok');await refreshAll();};
+  }
+
+  // Fills a select with the office staff; the accounts list is open to every admin by name only.
+  async function fillAccountantSelect(select, chosen) {
+    const { staff } = await UI.api('/admin/staff', { busy: false });
+    select.innerHTML = `<option value="">${esc(t('no_accountant'))}</option>` + staff.filter((a) => a.active || a.id === chosen).map((a) => `<option value="${a.id}">${esc(cname(a))}</option>`).join('');
+    select.value = chosen || '';
+    select.disabled = false;
+  }
+
+  async function accountantModal() {
+    const ids = [...S.selectedClients];
+    const { box } = UI.openModal(`<h2>${esc(t('set_accountant'))}</h2><p class="sub">${ids.length} ${esc(t('selected'))}</p>
+      <label class="field"><span>${esc(t('accountant'))}</span><select class="input" data-x="who" disabled></select></label>
+      <div class="modal-foot"><button class="btn ghost" data-x="no">${esc(t('cancel'))}</button><button class="btn primary" data-x="ok" disabled>${esc(t('save'))}</button></div>`);
+    const x = (n) => box.querySelector(`[data-x=${n}]`);
+    x('no').onclick = () => UI.closeModal();
+    x('ok').onclick = async () => {
+      try {
+        await UI.api('/admin/client-accountants', { method: 'PUT', body: { client_ids: ids, accountant_id: x('who').value || null } });
+        UI.closeModal();
+        S.selectedClients.clear();
+        UI.toast(t('saved'), 'ok');
+        await refreshAll();
+      } catch (e) { UI.errToast(e); }
+    };
+    try { await fillAccountantSelect(x('who'), null); x('ok').disabled = false; } catch (e) { UI.errToast(e); }
   }
 
   /* -------------------------------- messages ---------------------------------- */
@@ -536,6 +565,7 @@
         <label class="field"><span>${esc(t('name_ar'))}</span><input class="input" id="fNameAr" dir="rtl" maxlength="80" value="${c ? esc(c.name_ar || '') : ''}"></label>
         <label class="field"><span>${esc(t('email'))}</span><input class="input" id="fEmail" type="email" maxlength="254" value="${c ? esc(c.email) : ''}" required></label>
         <label class="field"><span>${esc(t('phone'))}</span><input class="input" id="fPhone" dir="ltr" maxlength="20" value="${c ? esc(c.phone) : ''}" required placeholder="01xxxxxxxxx"></label>
+        <label class="field"><span>${esc(t('accountant'))}</span><select class="input" id="fAccountant" disabled></select></label>
       </div>
       ${isEdit ? `<label class="check"><input type="checkbox" id="fActive" ${c.active ? 'checked' : ''}> ${esc(t('active'))}</label>`
         : `<label class="field"><span>${esc(t('initial_password'))}</span><input class="input" id="fPw" type="text" minlength="8" maxlength="120" autocomplete="off"></label>
@@ -547,6 +577,8 @@
       </div>`;
     UI.openModal(html);
     const err = document.getElementById('fErr');
+    const accountant = document.getElementById('fAccountant');
+    fillAccountantSelect(accountant, c && c.accountant_id).catch((e) => UI.errToast(e));
     document.getElementById('fCancel').onclick = () => UI.closeModal();
     document.getElementById('fSave').onclick = async () => {
       err.hidden = true;
@@ -556,6 +588,7 @@
         email: document.getElementById('fEmail').value.trim(),
         phone: document.getElementById('fPhone').value.trim(),
       };
+      if (!accountant.disabled) body.accountant_id = accountant.value || null; // still disabled = the list never loaded
       if (isEdit) body.active = document.getElementById('fActive').checked ? 1 : 0;
       else { const pw = document.getElementById('fPw').value; if (pw) body.password = pw; }
       try {

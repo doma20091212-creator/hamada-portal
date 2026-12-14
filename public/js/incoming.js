@@ -26,6 +26,25 @@
     $('incNames').innerHTML = [...names].map((n) => `<option value="${esc(n)}"></option>`).join('');
   }
 
+  /* ---------------------------- numbers and staff ---------------------------- */
+  let staff = [];
+  const person = (r, key) => (window.I18N.lang === 'ar' && r[key + '_name_ar']) || r[key + '_name'] || '—';
+  const number = (letter, year, no) => (no ? `${letter}-${year}-${String(no).padStart(4, '0')}` : '—');
+  // An entry with several documents numbers each one: و-2026-0015 / 2
+  const entryNo = (e, item) => number('و', e.ref_year, e.ref_no) + (item && e.last_item > 1 ? ` / ${item}` : '');
+  const tagNo = (text) => `<bdi class="ref-no">${esc(text)}</bdi>`;
+
+  async function loadStaff() {
+    try { staff = (await UI.api('/admin/staff', { busy: false })).staff; } catch (e) { UI.errToast(e); }
+  }
+  function fillOptions(select, options) {
+    const keep = select.value;
+    select.innerHTML = options.map(([v, text]) => `<option value="${v}">${esc(text)}</option>`).join('');
+    select.value = options.some(([v]) => String(v) === keep) ? keep : '';
+  }
+  const staffOptions = () => staff.map((a) => [a.id, label(a)]);
+  const fillAccountants = (select) => fillOptions(select, [['', t('all')], ...staffOptions(), ['none', t('no_accountant')]]);
+
   function fillGroups(select) {
     const keep = select.value;
     const groups = new Map(clients.filter((c) => c.group_id).map((c) => [String(c.group_id), c.group_name]));
@@ -109,7 +128,7 @@
   const groupLabel = (select, value) => ([...select.options].find((o) => o.value === value) || {}).textContent;
 
   async function load() {
-    const filter = { name: $('incQName').value.trim(), from: $('incFrom').value, to: $('incTo').value, group: $('incGroup').value, doc: $('incDoc').value };
+    const filter = { name: $('incQName').value.trim(), from: $('incFrom').value, to: $('incTo').value, group: $('incGroup').value, accountant: $('incAccountant').value, doc: $('incDoc').value };
     if (filter.from && filter.to && filter.from > filter.to) return UI.toast(t('err_date_range'), 'err');
     try {
       entries = (await UI.api('/admin/incoming?' + new URLSearchParams(filter))).entries;
@@ -123,7 +142,7 @@
   function docCell(r) {
     const docs = r.files.map((f) => `<div class="inc-doc"><div class="inc-doc-name">
         ${UI.isPreviewable(f.mime) ? `<button type="button" class="inc-link" data-view="${f.id}">${esc(f.name)}</button>` : `<a class="inc-link" href="/api/file/${f.id}/download" download>${esc(f.name)}</a>`}
-        ${r.can_attach ? `<button type="button" class="iconbtn danger inc-noprint" data-unlink="${f.id}" data-entry="${r.id}" title="${esc(t('inc_unlink'))}" aria-label="${esc(t('inc_unlink'))}">${UI.icon('x')}</button>` : ''}
+        ${r.last_item > 1 ? `<span class="cell-sub">/ ${f.item_no}</span>` : ''}${r.can_attach ? `<button type="button" class="iconbtn danger inc-noprint" data-unlink="${f.id}" data-entry="${r.id}" title="${esc(t('inc_unlink'))}" aria-label="${esc(t('inc_unlink'))}">${UI.icon('x')}</button>` : ''}
       </div><div class="cell-sub">${UI.icon('folder')} ${esc(place(f))}</div></div>`).join('');
     const none = r.files.length ? '' : `<span class="tag red">${esc(t('inc_no_doc'))}</span>`;
     const add = r.can_attach ? `<button type="button" class="btn ghost sm inc-noprint" data-attach="${r.id}">${esc(t(r.files.length ? 'inc_attach_more' : 'inc_attach'))}</button>` : '';
@@ -134,6 +153,7 @@
     $('incPrintTitle').textContent = t('incoming_report');
     $('incPrintSub').textContent = [
       applied.group && `${t('central_account')}: ${groupLabel($('incGroup'), applied.group)}`,
+      applied.accountant && `${t('accountant')}: ${groupLabel($('incAccountant'), applied.accountant)}`,
       applied.name && `${t('taxpayer_name')}: ${applied.name}`,
       applied.from && `${t('date_from')}: ${day(applied.from)}`,
       applied.to && `${t('date_to')}: ${day(applied.to)}`,
@@ -143,8 +163,8 @@
     $('incCount').textContent = `${t('entries_count')}: ${entries.length} — ${t('inc_doc_no')}: ${entries.filter((r) => !r.files.length).length}`;
     $('incEmpty').hidden = entries.length > 0;
     $('incEmpty').textContent = t('incoming_empty');
-    $('incTbl').innerHTML = !entries.length ? '' : `<thead><tr>${['incoming_no', 'received_date', 'central_account', 'taxpayer_name', 'incoming_subject', 'incoming_notes', 'inc_document', 'recorded_by'].map((k) => `<th>${esc(t(k))}</th>`).join('')}<th class="inc-noprint"></th></tr></thead><tbody>${entries.map((r) => `
-      <tr><td>${r.id}</td><td>${day(r.received_date)}</td><td>${esc(r.group_name || (r.client_id ? t('client_group_base') : '—'))}</td><td>${esc(r.taxpayer_name)}</td><td>${esc(r.subject)}</td><td>${esc(r.notes)}</td><td>${docCell(r)}</td><td>${esc(r.created_by_name || '—')}</td>
+    $('incTbl').innerHTML = !entries.length ? '' : `<thead><tr>${['incoming_no', 'received_date', 'central_account', 'taxpayer_name', 'incoming_subject', 'incoming_notes', 'inc_document', 'accountant', 'recorded_by'].map((k) => `<th>${esc(t(k))}</th>`).join('')}<th class="inc-noprint"></th></tr></thead><tbody>${entries.map((r) => `
+      <tr><td>${tagNo(entryNo(r))}</td><td>${day(r.received_date)}</td><td>${esc(r.group_name || (r.client_id ? t('client_group_base') : '—'))}</td><td>${esc(r.taxpayer_name)}</td><td>${esc(r.subject)}</td><td>${esc(r.notes)}</td><td>${docCell(r)}</td><td>${esc(person(r, 'accountant'))}</td><td>${esc(person(r, 'created_by'))}</td>
       <td class="inc-noprint">${r.can_delete ? `<button class="iconbtn danger" type="button" data-del="${r.id}" title="${esc(t('incoming_delete'))}">${UI.icon('trash')}</button>` : ''}</td></tr>`).join('')}</tbody>`;
     const on = (attr, fn) => $('incTbl').querySelectorAll(`[${attr}]`).forEach((b) => (b.onclick = () => fn(b)));
     on('data-del', async (b) => {
@@ -163,7 +183,7 @@
   function attachModal(entry) {
     const linked = clients.find((c) => c.id === entry.client_id) || null;
     const guess = linked || clientByName(entry.taxpayer_name);
-    const { box } = UI.openModal(`<h2>${esc(t('inc_attach'))}</h2><p class="sub">${entry.id} — ${esc(entry.taxpayer_name)} — ${esc(entry.subject)}</p><form>
+    const { box } = UI.openModal(`<h2>${esc(t('inc_attach'))}</h2><p class="sub">${tagNo(entryNo(entry))} — ${esc(entry.taxpayer_name)} — ${esc(entry.subject)}</p><form>
       <label class="field"><span>${esc(t('inc_client'))}</span><select class="input" data-x="client" required ${linked ? 'disabled' : ''}><option value="">—</option>${clients.slice().sort((a, b) => label(a).localeCompare(label(b))).map((c) => `<option value="${c.id}" ${guess && guess.id === c.id ? 'selected' : ''}>${esc(label(c))}</option>`).join('')}</select></label>
       <div class="inc-modes"><label class="check"><input type="radio" name="incMode" value="new" checked> ${esc(t('inc_mode_new'))}</label><label class="check"><input type="radio" name="incMode" value="old"> ${esc(t('inc_mode_old'))}</label></div>
       <div data-x="new"><label class="field"><span>${esc(t('inc_document'))}</span><input class="input" type="file" data-x="files" multiple accept="${ACCEPT}"></label>
@@ -279,15 +299,16 @@
     const period = monthOf($('incDate').value);
     button.disabled = true;
     try {
-      const { ids } = await UI.api('/admin/incoming', { method: 'POST', body: { received_date: $('incDate').value, entries: rows.map((r) => r.entry) } });
+      const { ids, refs: numbers } = await UI.api('/admin/incoming', { method: 'POST', body: { received_date: $('incDate').value, entries: rows.map((r) => r.entry) } });
+      const refs = numbers.map((r) => number('و', r.year, r.no));
       const failed = [];
       for (let i = 0; i < rows.length; i++) {
         if (!rows[i].files.length) continue;
         try { const r = rows[i]; await upload(ids[i], r.client.id, r.folder, r.uniform ? uniformFiles({ client: r.client, doc: r.entry.subject, period }, r.files) : r.files); }
-        catch (e) { UI.errToast(e); failed.push(ids[i]); }
+        catch (e) { UI.errToast(e); failed.push(refs[i]); }
       }
       if (failed.length) UI.toast(`${t('inc_upload_partial')} ${failed.join('، ')}`, 'err');
-      else UI.toast(t('saved'), 'ok');
+      else UI.toast(`${t('inc_saved_as')} ${refs.length > 2 ? `${refs[0]} ← ${refs[refs.length - 1]}` : refs.join('، ')}`, 'ok');
       $('incRows').innerHTML = '';
       addRow();
       await load();
@@ -295,10 +316,12 @@
     button.disabled = false;
   }
 
-  function show(list, allowed) {
+  async function show(list, allowed) {
     clients = list; perms = allowed;
+    await loadStaff();
     fillNames();
     fillGroups($('incGroup'));
+    fillAccountants($('incAccountant'));
     const doc = $('incDoc').value;
     $('incDoc').innerHTML = [['', 'all'], ['yes', 'inc_doc_yes'], ['no', 'inc_doc_no']].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join('');
     $('incDoc').value = window.Incoming.preset || doc;
@@ -321,8 +344,29 @@
   let uploads = [];
   const size = (n) => { n = Number(n); return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B'; };
 
+  const KIND_TAG = { incoming: 'blue', completion: 'gold', client: 'green', old: '' };
+  const uploadNo = (f) => (f.kind === 'incoming' ? f.entries.map((e) => tagNo(entryNo(e, e.item_no))).join('<br>')
+    : f.kind === 'completion' ? tagNo(number('ك', f.ref_year, f.ref_no)) : '—');
+
+  // How many register and completion documents each employee uploaded.
+  function renderStaffSummary() {
+    const people = new Map();
+    for (const f of uploads) {
+      if (f.sender_role !== 'admin' || (f.kind !== 'incoming' && f.kind !== 'completion')) continue;
+      const p = people.get(f.sender_id) || { name: person(f, 'sender'), incoming: 0, completion: 0 };
+      p[f.kind]++;
+      people.set(f.sender_id, p);
+    }
+    const rows = [...people.values()].sort((a, b) => (b.incoming + b.completion) - (a.incoming + a.completion) || a.name.localeCompare(b.name));
+    const row = (p, tag) => `<tr>${[p.name, p.incoming, p.completion, p.incoming + p.completion].map((v) => `<${tag}>${esc(v)}</${tag}>`).join('')}</tr>`;
+    const sum = (k) => rows.reduce((n, p) => n + p[k], 0);
+    $('upStaffCard').hidden = !rows.length;
+    $('upStaffTbl').innerHTML = !rows.length ? '' : `<thead><tr>${['employee', 'kind_incoming', 'kind_completion', 'total'].map((k) => `<th>${esc(t(k))}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((p) => row(p, 'td')).join('')}${rows.length > 1 ? row({ name: t('total'), incoming: sum('incoming'), completion: sum('completion') }, 'th') : ''}</tbody>`;
+  }
+
   async function loadUploads() {
-    const filter = { from: $('upFrom').value, to: $('upTo').value, group: $('upGroup').value, name: $('upName').value.trim(), by: $('upBy').value };
+    const filter = { from: $('upFrom').value, to: $('upTo').value, group: $('upGroup').value, name: $('upName').value.trim(), by: $('upBy').value, accountant: $('upAccountant').value, kind: $('upKind').value };
     if (filter.from > filter.to) return UI.toast(t('err_date_range'), 'err');
     try {
       uploads = (await UI.api('/admin/uploads-report?' + new URLSearchParams(filter))).uploads;
@@ -331,32 +375,36 @@
         filter.from === filter.to ? day(filter.from) : `${t('date_from')}: ${day(filter.from)} — ${t('date_to')}: ${day(filter.to)}`,
         filter.group && `${t('central_account')}: ${groupLabel($('upGroup'), filter.group)}`,
         filter.name && `${t('taxpayer_name')}: ${filter.name}`,
-        filter.by && `${t('uploaded_by')}: ${t(filter.by === 'office' ? 'by_office' : 'by_client')}`,
+        filter.accountant && `${t('accountant')}: ${groupLabel($('upAccountant'), filter.accountant)}`,
+        filter.by && `${t('uploaded_by')}: ${groupLabel($('upBy'), filter.by)}`,
+        filter.kind && `${t('up_kind')}: ${t('kind_' + filter.kind)}`,
         `${t('uploads_count')}: ${uploads.length}`,
       ].filter(Boolean).join(' — ');
       $('upCount').textContent = `${t('uploads_count')}: ${uploads.length} — ${t('taxpayers_count')}: ${new Set(uploads.map((f) => f.client_id)).size}`;
       $('upEmpty').hidden = uploads.length > 0;
       $('upEmpty').textContent = t('uploads_empty');
-      const heads = ['upload_time', 'central_account', 'taxpayer_name', 'file_name', 'save_place', 'file_size', 'uploaded_by'];
+      renderStaffSummary();
+      const heads = ['upload_time', 'up_kind', 'ref_no', 'central_account', 'taxpayer_name', 'file_name', 'save_place', 'file_size', 'accountant', 'uploaded_by'];
       let current = '';
       $('upTbl').innerHTML = !uploads.length ? '' : `<thead><tr>${heads.map((k) => `<th>${esc(t(k))}</th>`).join('')}</tr></thead><tbody>${uploads.map((f) => {
         const head = f.day === current ? '' : `<tr class="up-day"><td colspan="${heads.length}">${day(f.day)} — ${t('uploads_count')}: ${uploads.filter((x) => x.day === f.day).length}</td></tr>`;
         current = f.day;
-        return `${head}<tr><td dir="ltr">${esc(f.time)}</td><td>${esc(f.group_name || t('client_group_base'))}</td><td>${esc((window.I18N.lang === 'ar' && f.client_name_ar) || f.client_name)}</td>
+        return `${head}<tr><td dir="ltr">${esc(f.time)}</td><td><span class="tag ${KIND_TAG[f.kind]}">${esc(t('kind_' + f.kind))}</span></td><td>${uploadNo(f)}</td><td>${esc(f.group_name || t('client_group_base'))}</td><td>${esc((window.I18N.lang === 'ar' && f.client_name_ar) || f.client_name)}</td>
           <td>${UI.isPreviewable(f.mime) ? `<button type="button" class="inc-link" data-view="${f.id}">${esc(f.name)}</button>` : `<a class="inc-link" href="/api/file/${f.id}/download" download>${esc(f.name)}</a>`}</td>
-          <td>${esc(place(f))}</td><td dir="ltr">${size(f.size)}</td><td>${esc(f.sender_role === 'client' || f.sender_role === 'portfolio' ? t('by_client') : f.sender_name || '—')}</td></tr>`;
+          <td>${esc(place(f))}</td><td dir="ltr">${size(f.size)}</td><td>${esc(person(f, 'accountant'))}</td><td>${esc(f.sender_role === 'client' || f.sender_role === 'portfolio' ? t('by_client') : person(f, 'sender'))}</td></tr>`;
       }).join('')}</tbody>`;
       $('upTbl').querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => UI.previewFile(uploads.find((f) => f.id === +b.dataset.view))));
     } catch (e) { UI.errToast(e); }
   }
 
-  function showUploads(list) {
+  async function showUploads(list) {
     clients = list;
+    await loadStaff();
     fillNames();
     fillGroups($('upGroup'));
-    const by = $('upBy').value;
-    $('upBy').innerHTML = [['', 'all'], ['office', 'by_office'], ['client', 'by_client']].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join('');
-    $('upBy').value = by;
+    fillAccountants($('upAccountant'));
+    fillOptions($('upBy'), [['', t('all')], ['office', t('by_office')], ['client', t('by_client')], ...staffOptions()]);
+    fillOptions($('upKind'), [['', t('all')], ...Object.keys(KIND_TAG).map((k) => [k, t('kind_' + k)])]);
     if (!upBound) {
       upBound = true;
       $('upFrom').value = $('upTo').value = today();

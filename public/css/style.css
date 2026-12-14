@@ -560,6 +560,8 @@ body.pf-open{overflow:hidden}
 .inc-modes{display:flex;flex-wrap:wrap;gap:8px 20px;margin-block-end:14px}
 .inc-pick{max-height:260px;overflow:auto;margin-block-start:10px;display:grid;gap:8px}
 .up-day td{background:#FBF8EF;font-weight:700}
+.ref-no{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
+.up-staff{margin-block-end:14px}.up-staff[hidden]{display:none}.up-staff h3{margin:0;padding:12px 16px}
 
 /* follow-up pages */
 .today-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
@@ -572,7 +574,7 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
 .nm-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-block-end:12px}.nm-box[hidden]{display:none}.nm-box .grid2{margin-block-start:8px}
 @media (max-width:640px){.today-grid{grid-template-columns:1fr}}
 @page wide{size:landscape}
-@media print{#tab-missing{page:wide}#tab-missing .tag{background:none;padding:0}}
+@media print{:is(#tab-missing,#tab-incoming,#tab-uploads){page:wide}:is(#tab-missing,#tab-uploads) .tag{background:none;padding:0}}
 
 /* standard folders */
 .ft-layout{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-block-end:14px}

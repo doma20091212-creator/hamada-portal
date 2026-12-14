@@ -149,6 +149,7 @@
             <label class="field"><span data-i18n="taxpayer_name">Taxpayer name</span><input class="input" id="incQName" list="incNames" maxlength="120" autocomplete="off"></label>
             <label class="field"><span data-i18n="date_from">From</span><input class="input" id="incFrom" type="date"></label>
             <label class="field"><span data-i18n="date_to">To</span><input class="input" id="incTo" type="date"></label>
+            <label class="field"><span data-i18n="accountant">Accountant in charge</span><select class="input" id="incAccountant"></select></label>
             <label class="field"><span data-i18n="inc_document">Document</span><select class="input" id="incDoc"></select></label>
           </div>
           <div class="toolbar-actions"><button class="btn primary" type="submit" data-i18n="show_report">Show report</button><button class="btn ghost" type="button" id="incPrint" data-i18n="print_report">Print / PDF</button></div>
@@ -167,10 +168,13 @@
             <label class="field"><span data-i18n="date_from">From</span><input class="input" id="upFrom" type="date" required></label>
             <label class="field"><span data-i18n="date_to">To</span><input class="input" id="upTo" type="date" required></label>
             <label class="field"><span data-i18n="uploaded_by">Uploaded by</span><select class="input" id="upBy"></select></label>
+            <label class="field"><span data-i18n="accountant">Accountant in charge</span><select class="input" id="upAccountant"></select></label>
+            <label class="field"><span data-i18n="up_kind">Type</span><select class="input" id="upKind"></select></label>
           </div>
           <div class="toolbar-actions"><button class="btn primary" type="submit" data-i18n="show_report">Show report</button><button class="btn ghost" type="button" id="upToday" data-i18n="today_only">Today</button><button class="btn ghost" type="button" id="upPrint" data-i18n="print_report">Print / PDF</button></div>
         </form>
         <div class="inc-print-head"><h2 id="upPrintTitle"></h2><p id="upPrintSub"></p></div>
+        <div class="card table-card up-staff" id="upStaffCard" hidden><h3 data-i18n="staff_summary">Staff summary</h3><table class="tbl" id="upStaffTbl"></table></div>
         <p class="muted inc-noprint" id="upCount"></p>
         <div class="card table-card inc-scroll"><table class="tbl" id="upTbl"></table><div class="empty" id="upEmpty" hidden></div></div>
       </section>

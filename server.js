@@ -10,7 +10,7 @@ const cookieSession = require('cookie-session');
 const bcrypt = require('bcryptjs');
 const multer = require('multer');
 
-const { db, initDb } = require('./lib/db');
+const { db, initDb, nextRef, numberCompletions } = require('./lib/db');
 const { uploadFile, createFolder, renameFolder, moveFile, moveFolder, deleteFile, downloadFile, downloadFileBuffer } = require('./lib/drive');
 const { PERMISSIONS, isOwner, hasPermission, hasClientAccess, can, getAdminProfile } = require('./lib/access');
 const { getAuthUrl, getTokens } = require('./lib/google-oauth');
@@ -110,7 +110,7 @@ async function freeFileName(clientId, folderId, name) {
   return `${base} (${n})${ext}`;
 }
 
-async function saveFiles({ client_id, sender_id, inbox, folder, note, files, driveParentId, folderId }) {
+async function saveFiles({ client_id, sender_id, inbox, folder, note, files, driveParentId, folderId, onSaved }) {
   const rows = [];
   for (const f of files) {
     const wanted = U.sanitizeFilename(U.latinFix(f.originalname));
@@ -123,10 +123,13 @@ async function saveFiles({ client_id, sender_id, inbox, folder, note, files, dri
       [client_id, sender_id, inbox ? 1 : 0, name, uploaded.stored, f.size || 0, f.mimetype || '', folder || '', folderId || null, note || '']
     );
     const newId = result.rows && result.rows[0] ? result.rows[0].id : result.lastID;
+    if (onSaved) await onSaved(newId);
     rows.push({ id: newId, name, size: f.size, folder: folder || '', mime: f.mimetype || '' });
   }
   return rows;
 }
+
+const numberUpload = (fileId) => db.transaction((tx) => numberCompletions(tx, [fileId]));
 
 async function deleteFileRow(id) {
   const f = await db.get(`SELECT * FROM files WHERE id=$1`, [id]);
@@ -606,19 +609,45 @@ app.get('/api/admin/clients', requireAdmin, async (req, res) => {
   const scope = owner ? '' : `AND u.id IN (SELECT client_id FROM admin_client_access WHERE admin_id=${req.user.id} AND starts_at <= NOW() AND (expires_at IS NULL OR expires_at > NOW()))`;
   const list = await db.all(`
     SELECT u.id, u.name, u.name_ar, u.email, u.phone, u.active, u.created_at, u.group_id, g.name AS group_name,
+           u.accountant_id, a.name AS accountant_name, a.name_ar AS accountant_name_ar,
            COUNT(f.id)::int AS nfiles,
            COALESCE(SUM(f.size), 0)::bigint AS bytes,
            MAX(f.created_at) AS last_upload
     FROM users u
     LEFT JOIN files f ON f.client_id = u.id AND f.inbox = 0
     LEFT JOIN client_groups g ON g.id = u.group_id
+    LEFT JOIN users a ON a.id = u.accountant_id
     WHERE u.role = 'client' ${scope}
-    GROUP BY u.id, g.name
+    GROUP BY u.id, g.name, a.name, a.name_ar
     ORDER BY u.id DESC
   `);
   res.json({ clients: list });
 });
 
+
+// Office staff names, for choosing the accountant in charge and for the report filters.
+app.get('/api/admin/staff', requireAdmin, async (req, res) => {
+  res.json({ staff: await db.all(`SELECT id, name, name_ar, active FROM users WHERE role='admin' ORDER BY name, id`) });
+});
+
+// The accountant in charge: null clears it, undefined means the value is not valid.
+async function readAccountant(value) {
+  if (value === null || value === '') return null;
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) return undefined;
+  return (await db.get(`SELECT id FROM users WHERE id=$1 AND role='admin'`, [id])) ? id : undefined;
+}
+
+app.put('/api/admin/client-accountants', requireAdmin, async (req, res) => {
+  const body = req.body || {};
+  const ids = [...new Set((Array.isArray(body.client_ids) ? body.client_ids : []).map(Number).filter((x) => Number.isInteger(x) && x > 0))];
+  const accountant = body.accountant_id === undefined ? undefined : await readAccountant(body.accountant_id);
+  if (!ids.length || ids.length > 1000 || accountant === undefined) return res.status(400).json({ error: 'invalid_data' });
+  if (!(await requirePermission(req, res, 'manage_clients')) || !inScope(await adminClientScope(req), ids)) return res.status(403).json({ error: 'permission_denied' });
+  const r = await db.run(`UPDATE users SET accountant_id=$1 WHERE role='client' AND id=ANY($2::int[]) RETURNING id`, [accountant, ids]);
+  await audit(req, 'client_accountant_set', 'client', null, { clients: r.rows.map((x) => x.id), accountant_id: accountant });
+  res.json({ ok: true, updated: r.rows.length });
+});
 
 app.post('/api/admin/clients', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'manage_clients'))) return res.status(403).json({ error: 'permission_denied' });
@@ -627,8 +656,9 @@ app.post('/api/admin/clients', requireAdmin, async (req, res) => {
   const sAr = U.sanitizeName(name_ar, 120);
   const sEmail = String(email || '').trim().toLowerCase();
   const sPhone = U.normalizePhone(phone);
+  const accountant = await readAccountant((req.body || {}).accountant_id ?? null);
 
-  if (!sName || !U.validEmail(sEmail) || sPhone.length < 8) {
+  if (!sName || !U.validEmail(sEmail) || sPhone.length < 8 || accountant === undefined) {
     return res.status(400).json({ error: 'invalid_client_data' });
   }
 
@@ -639,9 +669,9 @@ app.post('/api/admin/clients', requireAdmin, async (req, res) => {
   const hash = bcrypt.hashSync(tempPw, 10);
 
   const r = await db.run(
-    `INSERT INTO users (role, name, name_ar, email, phone, password_hash, must_change, active)
-     VALUES ('client', $1, $2, $3, $4, $5, 1, 1) RETURNING id`,
-    [sName, sAr, sEmail, sPhone, hash]
+    `INSERT INTO users (role, name, name_ar, email, phone, password_hash, must_change, active, accountant_id)
+     VALUES ('client', $1, $2, $3, $4, $5, 1, 1, $6) RETURNING id`,
+    [sName, sAr, sEmail, sPhone, hash, accountant]
   );
   const newId = r.rows && r.rows[0] ? r.rows[0].id : r.lastID;
 
@@ -664,15 +694,16 @@ app.put('/api/admin/clients/:id', requireAdmin, async (req, res) => {
   const sEmail = email !== undefined ? String(email).trim().toLowerCase() : c.email;
   const sPhone = phone !== undefined ? U.normalizePhone(phone) : c.phone;
   const sActive = active !== undefined ? (active ? 1 : 0) : c.active;
+  const accountant = req.body && req.body.accountant_id !== undefined ? await readAccountant(req.body.accountant_id) : c.accountant_id;
 
-  if (!sName || !U.validEmail(sEmail) || sPhone.length < 8) return res.status(400).json({ error: 'invalid_data' });
+  if (!sName || !U.validEmail(sEmail) || sPhone.length < 8 || accountant === undefined) return res.status(400).json({ error: 'invalid_data' });
 
   const dup = await db.get(`SELECT id FROM users WHERE (lower(email)=$1 OR phone=$2) AND id<>$3`, [sEmail, sPhone, id]);
   if (dup) return res.status(409).json({ error: 'conflict' });
 
   await db.run(
-    `UPDATE users SET name=$1, name_ar=$2, email=$3, phone=$4, active=$5 WHERE id=$6`,
-    [sName, sAr, sEmail, sPhone, sActive, id]
+    `UPDATE users SET name=$1, name_ar=$2, email=$3, phone=$4, active=$5, accountant_id=$6 WHERE id=$7`,
+    [sName, sAr, sEmail, sPhone, sActive, accountant, id]
   );
 
   res.json({ ok: true });
@@ -793,7 +824,7 @@ app.post('/api/admin/clients/:id/files', requireAdmin, withUpload, async (req, r
   }
   const note = U.sanitizeName((req.body && req.body.note) || '', 300);
 
-  const rows = await saveFiles({ client_id: c.id, sender_id: req.user.id, inbox: 0, folder, note, files: req.files, driveParentId, folderId });
+  const rows = await saveFiles({ client_id: c.id, sender_id: req.user.id, inbox: 0, folder, note, files: req.files, driveParentId, folderId, onSaved: numberUpload });
   res.json({ ok: true, saved: rows.length });
 });
 
@@ -1051,6 +1082,7 @@ app.post('/api/admin/clients/:id/folder-upload', requireAdmin, withUploadSingle,
   const target=await ensureFolderPath(cid,baseParent,folderPath);
   const uploaded=await uploadFile({...req.file,originalname:fileName},target.driveId);
   const r=await db.run(`INSERT INTO files (client_id,sender_id,inbox,name,stored,size,mime,folder,folder_id,note,is_read) VALUES($1,$2,0,$3,$4,$5,$6,$7,$8,'',0) RETURNING id`,[cid,req.user.id,fileName,uploaded.stored,req.file.size||0,req.file.mimetype||'',folderPath ? parts[parts.length-1] || '' : '',target.folderId||null]);
+  await numberUpload(r.rows[0].id);
   await audit(req,'folder_file_uploaded','client',cid,{file_id:r.rows[0].id,relative_path:relative});
   res.json({ok:true,file_id:r.rows[0].id,relative_path:relative});
 });
@@ -1704,20 +1736,24 @@ app.get('/api/admin/incoming', requireAdmin, async (req, res) => {
   const group = groupFilter(req.query.group, 'c.group_id', add);
   if (group === null) return res.status(400).json({ error: 'invalid_data' });
   if (group) where.push(`r.client_id IS NOT NULL AND ${group}`);
+  const accountant = groupFilter(req.query.accountant, 'c.accountant_id', add);
+  if (accountant === null) return res.status(400).json({ error: 'invalid_data' });
+  if (accountant) where.push(accountant);
   if (req.query.doc === 'yes') where.push(`EXISTS (SELECT 1 FROM incoming_files i WHERE i.incoming_id=r.id)`);
   if (req.query.doc === 'no') where.push(`NOT EXISTS (SELECT 1 FROM incoming_files i WHERE i.incoming_id=r.id)`);
   // A central account report reads taxpayer by taxpayer; otherwise newest first.
   const rows = await db.all(`
-    SELECT r.id, r.client_id, r.taxpayer_name, to_char(r.received_date,'YYYY-MM-DD') AS received_date, r.subject, r.notes, r.created_by, u.name AS created_by_name, g.name AS group_name
+    SELECT r.id, r.ref_year, r.ref_no, r.last_item, r.client_id, r.taxpayer_name, to_char(r.received_date,'YYYY-MM-DD') AS received_date, r.subject, r.notes, r.created_by,
+           u.name AS created_by_name, u.name_ar AS created_by_name_ar, g.name AS group_name, a.name AS accountant_name, a.name_ar AS accountant_name_ar
     FROM incoming_register r LEFT JOIN users u ON u.id=r.created_by
-    LEFT JOIN users c ON c.id=r.client_id LEFT JOIN client_groups g ON g.id=c.group_id
+    LEFT JOIN users c ON c.id=r.client_id LEFT JOIN client_groups g ON g.id=c.group_id LEFT JOIN users a ON a.id=c.accountant_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY ${group ? 'r.taxpayer_name, ' : ''}r.received_date DESC, r.id DESC
   `, params);
   const scope = await adminClientScope(req);
   const canUpload = await hasPermission(db, req.user.id, 'upload_files');
   const linked = rows.length ? await db.all(`
-    SELECT i.incoming_id, f.id, f.name, f.mime, f.folder_id, f.inbox, f.client_id
+    SELECT i.incoming_id, i.item_no, f.id, f.name, f.mime, f.folder_id, f.inbox, f.client_id
     FROM incoming_files i JOIN files f ON f.id=i.file_id WHERE i.incoming_id=ANY($1::int[]) ORDER BY f.id`, [rows.map((r) => r.id)]) : [];
   const visible = linked.filter((f) => inScope(scope, [f.client_id]));
   const paths = await folderPaths([...new Set(visible.map((f) => f.client_id))]);
@@ -1726,7 +1762,7 @@ app.get('/api/admin/incoming', requireAdmin, async (req, res) => {
       ...r,
       can_delete: owner || r.created_by === req.user.id,
       can_attach: canUpload && (!r.client_id || inScope(scope, [r.client_id])),
-      files: visible.filter((f) => f.incoming_id === r.id).map((f) => ({ id: f.id, name: f.name, mime: f.mime, inbox: f.inbox, folder_path: paths.get(f.folder_id) || '' })),
+      files: visible.filter((f) => f.incoming_id === r.id).map((f) => ({ id: f.id, item_no: f.item_no, name: f.name, mime: f.mime, inbox: f.inbox, folder_path: paths.get(f.folder_id) || '' })),
     })),
   });
 });
@@ -1744,27 +1780,36 @@ app.post('/api/admin/incoming', requireAdmin, async (req, res) => {
   }));
   if (rows.some((r) => !r.name || !r.subject)) return res.status(400).json({ error: 'invalid_incoming' });
   const scope = await adminClientScope(req);
+  const year = Number(day.slice(0, 4));
   const ids = [];
+  const refs = [];
   await db.transaction(async (tx) => {
     for (const r of rows) {
       // Link to a client account only when the name matches exactly one accessible client.
       const matches = (await tx.query(`SELECT id FROM users WHERE role='client' AND (${foldName('name')}=${foldName('$1')} OR ${foldName('name_ar')}=${foldName('$1')})`, [r.name])).rows;
       const clientId = matches.length === 1 && inScope(scope, [matches[0].id]) ? matches[0].id : null;
-      const ins = await tx.query(`INSERT INTO incoming_register(client_id,taxpayer_name,received_date,subject,notes,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [clientId, r.name, day, r.subject, r.notes, req.user.id]);
+      const no = await nextRef(tx, 'incoming', year);
+      const ins = await tx.query(`INSERT INTO incoming_register(client_id,taxpayer_name,received_date,subject,notes,created_by,ref_year,ref_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [clientId, r.name, day, r.subject, r.notes, req.user.id, year, no]);
       ids.push(ins.rows[0].id);
+      refs.push({ year, no });
     }
   });
   for (let i = 0; i < ids.length; i++) await audit(req, 'incoming_added', 'incoming', ids[i], { taxpayer: rows[i].name });
-  res.json({ ok: true, ids });
+  res.json({ ok: true, ids, refs });
 });
 
 app.delete('/api/admin/incoming/:id', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'upload_files'))) return res.status(403).json({ error: 'permission_denied' });
-  const row = await db.get(`SELECT id, created_by, taxpayer_name FROM incoming_register WHERE id=$1`, [req.params.id]);
+  const row = await db.get(`SELECT id, created_by, taxpayer_name, ref_year, ref_no FROM incoming_register WHERE id=$1`, [req.params.id]);
   if (!row) return res.status(404).json({ error: 'not_found' });
   if (row.created_by !== req.user.id && !(await isOwner(db, req.user.id))) return res.status(403).json({ error: 'permission_denied' });
-  await db.run(`DELETE FROM incoming_register WHERE id=$1`, [row.id]);
-  await audit(req, 'incoming_deleted', 'incoming', row.id, { taxpayer: row.taxpayer_name });
+  // Its documents stay on the portal, so they carry on as completion uploads.
+  await db.transaction(async (tx) => {
+    const files = (await tx.query(`SELECT file_id FROM incoming_files WHERE incoming_id=$1`, [row.id])).rows.map((f) => f.file_id);
+    await tx.query(`DELETE FROM incoming_register WHERE id=$1`, [row.id]);
+    if (files.length) await numberCompletions(tx, files);
+  });
+  await audit(req, 'incoming_deleted', 'incoming', row.id, { taxpayer: row.taxpayer_name, ref_year: row.ref_year, ref_no: row.ref_no });
   res.json({ ok: true });
 });
 
@@ -1785,7 +1830,12 @@ async function incomingTarget(req, res) {
 async function attachToIncoming(entry, clientId, fileIds) {
   await db.transaction(async (tx) => {
     if (!entry.client_id) await tx.query(`UPDATE incoming_register SET client_id=$1 WHERE id=$2 AND client_id IS NULL`, [clientId, entry.id]);
-    await tx.query(`INSERT INTO incoming_files(incoming_id, file_id) SELECT $1::int, unnest($2::int[]) ON CONFLICT DO NOTHING`, [entry.id, fileIds]);
+    const { last_item: last } = (await tx.query(`SELECT last_item FROM incoming_register WHERE id=$1 FOR UPDATE`, [entry.id])).rows[0];
+    await tx.query(`
+      INSERT INTO incoming_files(incoming_id, file_id, item_no)
+      SELECT $1::int, x, $3::int + ROW_NUMBER() OVER (ORDER BY x) FROM unnest($2::int[]) x
+      WHERE NOT EXISTS (SELECT 1 FROM incoming_files i WHERE i.incoming_id=$1::int AND i.file_id=x)`, [entry.id, fileIds, last]);
+    await tx.query(`UPDATE incoming_register SET last_item=GREATEST(last_item, (SELECT COALESCE(MAX(item_no),0) FROM incoming_files WHERE incoming_id=$1)) WHERE id=$1`, [entry.id]);
   });
 }
 
@@ -1797,8 +1847,8 @@ app.post('/api/admin/incoming/:id/files', requireAdmin, withUpload, async (req, 
   const folderId = req.body.folder_id ? parseInt(req.body.folder_id, 10) : null;
   const folder = folderId ? await db.get(`SELECT id, name, drive_id FROM folders WHERE id=$1 AND client_id=$2`, [folderId, target.clientId]) : null;
   if (req.body.folder_id && !folder) return res.status(400).json({ error: 'invalid_folder' });
-  const rows = await saveFiles({ client_id: target.clientId, sender_id: req.user.id, inbox: 0, folder: folder ? folder.name : '', note: '', files: req.files, driveParentId: folder ? folder.drive_id : null, folderId });
-  await attachToIncoming(target.entry, target.clientId, rows.map((r) => r.id));
+  const rows = await saveFiles({ client_id: target.clientId, sender_id: req.user.id, inbox: 0, folder: folder ? folder.name : '', note: '', files: req.files, driveParentId: folder ? folder.drive_id : null, folderId,
+    onSaved: (fileId) => attachToIncoming(target.entry, target.clientId, [fileId]) });
   await audit(req, 'incoming_file_uploaded', 'incoming', target.entry.id, { taxpayer: target.entry.taxpayer_name, files: rows.map((r) => r.name) });
   res.json({ ok: true, saved: rows.length });
 });
@@ -1822,12 +1872,21 @@ app.delete('/api/admin/incoming/:id/files/:fileId', requireAdmin, async (req, re
   if (!Number.isInteger(fileId) || fileId <= 0) return res.status(400).json({ error: 'invalid_id' });
   const target = await incomingTarget(req, res);
   if (!target) return;
-  await db.run(`DELETE FROM incoming_files WHERE incoming_id=$1 AND file_id=$2`, [target.entry.id, fileId]);
+  await db.transaction(async (tx) => {
+    const r = await tx.query(`DELETE FROM incoming_files WHERE incoming_id=$1 AND file_id=$2 RETURNING file_id`, [target.entry.id, fileId]);
+    if (r.rows.length) await numberCompletions(tx, [fileId]);
+  });
   await audit(req, 'incoming_file_unlinked', 'incoming', target.entry.id, { taxpayer: target.entry.taxpayer_name, file_id: fileId });
   res.json({ ok: true });
 });
 
 /* ---------------------------- daily uploads report ---------------------------- */
+// incoming = attached to a register entry; completion = put straight on the client's file;
+// client = sent by the taxpayer; old = uploaded before numbering started.
+const UPLOAD_KIND = `(CASE WHEN EXISTS (SELECT 1 FROM incoming_files i WHERE i.file_id=f.id) THEN 'incoming'
+  WHEN f.ref_no IS NOT NULL THEN 'completion' WHEN s.role IN ('client','portfolio') THEN 'client'
+  WHEN f.legacy THEN 'old' ELSE 'completion' END)`;
+
 app.get('/api/admin/uploads-report', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'view_files'))) return res.status(403).json({ error: 'permission_denied' });
   const from = String(req.query.from || ''), to = String(req.query.to || '');
@@ -1847,15 +1906,26 @@ app.get('/api/admin/uploads-report', requireAdmin, async (req, res) => {
   if (name) where.push(name);
   if (req.query.by === 'office') where.push(`s.role='admin'`);
   if (req.query.by === 'client') where.push(`s.role IN ('client','portfolio')`);
+  if (/^\d{1,9}$/.test(String(req.query.by || ''))) where.push(`f.sender_id=${add(Number(req.query.by))}`);
+  const accountant = groupFilter(req.query.accountant, 'c.accountant_id', add);
+  if (accountant === null) return res.status(400).json({ error: 'invalid_data' });
+  if (accountant) where.push(accountant);
+  if (req.query.kind) where.push(`${UPLOAD_KIND}=${add(String(req.query.kind))}`);
   const rows = await db.all(`
-    SELECT f.id, f.name, f.size, f.mime, f.inbox, f.folder_id, f.client_id, c.name AS client_name, c.name_ar AS client_name_ar, g.name AS group_name, s.name AS sender_name, s.role AS sender_role,
+    SELECT f.id, f.name, f.size, f.mime, f.inbox, f.folder_id, f.client_id, c.name AS client_name, c.name_ar AS client_name_ar, g.name AS group_name,
+           f.sender_id, s.name AS sender_name, s.name_ar AS sender_name_ar, s.role AS sender_role, a.name AS accountant_name, a.name_ar AS accountant_name_ar, ${UPLOAD_KIND} AS kind, f.ref_year, f.ref_no,
            to_char(f.created_at AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD') AS day, to_char(f.created_at AT TIME ZONE 'Africa/Cairo','HH24:MI') AS time
-    FROM files f JOIN users c ON c.id=f.client_id LEFT JOIN client_groups g ON g.id=c.group_id LEFT JOIN users s ON s.id=f.sender_id
+    FROM files f JOIN users c ON c.id=f.client_id LEFT JOIN client_groups g ON g.id=c.group_id LEFT JOIN users s ON s.id=f.sender_id LEFT JOIN users a ON a.id=c.accountant_id
     WHERE ${where.join(' AND ')}
     ORDER BY day DESC, c.name, f.created_at, f.id
   `, params);
   const paths = await folderPaths([...new Set(rows.map((r) => r.client_id))]);
-  res.json({ uploads: rows.map((r) => ({ ...r, folder_path: paths.get(r.folder_id) || '' })) });
+  const links = rows.length ? await db.all(`
+    SELECT i.file_id, i.item_no, r.ref_year, r.ref_no, r.last_item FROM incoming_files i JOIN incoming_register r ON r.id=i.incoming_id
+    WHERE i.file_id=ANY($1::int[]) ORDER BY r.id`, [rows.map((r) => r.id)]) : [];
+  const entries = new Map();
+  for (const { file_id, ...l } of links) entries.set(file_id, [...(entries.get(file_id) || []), l]);
+  res.json({ uploads: rows.map((r) => ({ ...r, folder_path: paths.get(r.folder_id) || '', entries: entries.get(r.id) || [] })) });
 });
 
 /* ------------------------------ missing documents ------------------------------ */
