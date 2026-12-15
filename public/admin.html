@@ -46,6 +46,7 @@
       <button class="navlink" data-tab="files"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V7h3.5L13 3.5ZM7 12h10v1.6H7V12Zm0 3.4h10V17H7v-1.6Z"/></svg></span><span data-i18n="all_files">All files</span></button>
       <button class="navlink" data-tab="incoming" id="incomingNav" hidden><span class="ni">⇩</span><span data-i18n="incoming">Incoming register</span></button>
       <button class="navlink" data-tab="uploads" id="uploadsNav" hidden><span class="ni">⇧</span><span data-i18n="uploads_report">Daily uploads report</span></button>
+      <button class="navlink" data-tab="work" id="workNav"><span class="ni">⏱</span><span data-i18n="work_report">Daily work report</span></button>
       <button class="navlink" data-tab="missing" id="missingNav" hidden><span class="ni">✗</span><span data-i18n="missing_report">Missing documents</span></button>
       <button class="navlink" data-tab="expiry" id="expiryNav" hidden><span class="ni">⏳</span><span data-i18n="expiry_dates">Expiry dates</span><span class="nav-badge" id="expiryBadge" hidden></span></button>
       <button class="navlink" data-tab="admins" id="adminsNav"><span class="ni">⚙</span><span data-i18n="admins_permissions">Admins & permissions</span></button>
@@ -179,6 +180,23 @@
         <div class="card table-card inc-scroll"><table class="tbl" id="upTbl"></table><div class="empty" id="upEmpty" hidden></div></div>
       </section>
 
+      <section class="tab" id="tab-work" hidden>
+        <form class="card inc-card inc-noprint" id="wrFilter">
+          <h2 data-i18n="work_report">Daily work report</h2>
+          <div class="inc-filters">
+            <label class="field"><span data-i18n="date_from">From</span><input class="input" id="wrFrom" type="date" required></label>
+            <label class="field"><span data-i18n="date_to">To</span><input class="input" id="wrTo" type="date" required></label>
+            <label class="field" id="wrStaffField"><span data-i18n="employee">Employee</span><select class="input" id="wrStaff"></select></label>
+          </div>
+          <div class="toolbar-actions"><button class="btn primary" type="submit" data-i18n="show_report">Show report</button><button class="btn ghost" type="button" id="wrToday" data-i18n="today_only">Today</button><button class="btn ghost" type="button" id="wrExcel" data-i18n="export_excel">Excel</button><button class="btn ghost" type="button" id="wrPrint" data-i18n="print_report">Print / PDF</button></div>
+          <p class="muted wr-note" data-i18n="wr_note"></p>
+        </form>
+        <div class="inc-print-head"><h2 data-i18n="work_report">Daily work report</h2><p id="wrPrintSub"></p></div>
+        <div class="card table-card up-staff inc-scroll" id="wrSumCard" hidden><h3 data-i18n="staff_summary">Staff summary</h3><table class="tbl" id="wrSum"></table></div>
+        <p class="muted" id="wrCount"></p>
+        <div class="card table-card inc-scroll"><table class="tbl" id="wrTbl"></table><div class="empty" id="wrEmpty" hidden></div></div>
+      </section>
+
       <section class="tab" id="tab-today" hidden><div class="today-grid" id="todayCards"></div></section>
 
       <section class="tab" id="tab-missing" hidden>
@@ -260,6 +278,7 @@
   <script src="/js/incoming.js"></script>
   <script src="/js/folder-template.js"></script>
   <script src="/js/followup.js"></script>
+  <script src="/js/workreport.js"></script>
   <script src="/js/admin.js"></script>
 </body>
 </html>

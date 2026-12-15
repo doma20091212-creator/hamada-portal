@@ -74,7 +74,21 @@ function removeTempUploads(req) {
   for (const f of files) if (f.path) fs.unlink(f.path, () => {});
 }
 
+// Upload time runs from the request's arrival (before the body is received) to the saved row.
+// The browser sends prep_ms: how long the employee spent in the upload window before pressing upload.
+async function recordTiming(req, ids) {
+  ids = ids.filter(Boolean);
+  if (!ids.length || !req.startedAt) return;
+  const prep = Number(req.body && req.body.prep_ms);
+  const share = (ms) => ms / 1000 / ids.length;
+  try {
+    await db.run(`UPDATE files SET upload_sec=$1, prep_sec=$2 WHERE id=ANY($3::int[])`,
+      [share(Date.now() - req.startedAt), Number.isFinite(prep) && prep >= 0 ? share(Math.min(prep, 24 * 3600 * 1000)) : null, ids]);
+  } catch (e) { console.error('[timing]', e.message); }
+}
+
 function withUpload(req, res, next) {
+  req.startedAt = req.startedAt || Date.now();
   res.once('close', () => removeTempUploads(req));
   upload.array('files', MAX_FILES_PER_REQ)(req, res, (err) => {
     if (err) {
@@ -88,6 +102,7 @@ function withUpload(req, res, next) {
 }
 
 function withUploadSingle(req, res, next) {
+  req.startedAt = req.startedAt || Date.now();
   res.once('close', () => removeTempUploads(req));
   upload.single('file')(req, res, (err) => {
     if (err) {
@@ -327,6 +342,22 @@ app.use(async (req, res, next) => {
   next();
 });
 
+// First and last activity of each employee per day, written at most once a minute.
+const seenAt = new Map();
+async function markActive(userId, force) {
+  const now = Date.now();
+  if (!force && now - (seenAt.get(userId) || 0) < 60 * 1000) return;
+  seenAt.set(userId, now);
+  try {
+    await db.run(`INSERT INTO staff_activity (user_id, day) VALUES ($1, (NOW() AT TIME ZONE 'Africa/Cairo')::date)
+      ON CONFLICT (user_id, day) DO UPDATE SET last_seen=NOW()`, [userId]);
+  } catch (e) { console.error('[activity]', e.message); }
+}
+app.use((req, res, next) => {
+  if (req.user && req.user.role === 'admin' && req.path.startsWith('/api/')) markActive(req.user.id);
+  next();
+});
+
 async function portfolioCompany(portfolioId, clientId) {
   return db.get(`SELECT u.id, u.role, u.name, u.name_ar, u.email, u.phone, u.must_change, u.active, u.is_owner
                  FROM portfolio_clients p JOIN users u ON u.id=p.client_id
@@ -346,6 +377,7 @@ function requireAuth(req, res, next) {
 }
 function requireAdmin(req, res, next) {
   if (!req.user || req.user.role !== 'admin') return res.status(403).json({ error: 'forbidden' });
+  req.startedAt = req.startedAt || Date.now();
   next();
 }
 function requireClient(req, res, next) {
@@ -398,6 +430,7 @@ app.post('/api/login', async (req, res) => {
   if (!u.active) return res.status(403).json({ error: 'account_disabled' });
 
   attempts.delete(ip);
+  if (u.role === 'admin') markActive(u.id, true);
   req.session.uid = u.id;
   req.session.company = null;
   req.session.csrf = crypto.randomBytes(24).toString('hex');
@@ -825,6 +858,7 @@ app.post('/api/admin/clients/:id/files', requireAdmin, withUpload, async (req, r
   const note = U.sanitizeName((req.body && req.body.note) || '', 300);
 
   const rows = await saveFiles({ client_id: c.id, sender_id: req.user.id, inbox: 0, folder, note, files: req.files, driveParentId, folderId, onSaved: numberUpload });
+  await recordTiming(req, rows.map((r) => r.id));
   res.json({ ok: true, saved: rows.length });
 });
 
@@ -1083,6 +1117,7 @@ app.post('/api/admin/clients/:id/folder-upload', requireAdmin, withUploadSingle,
   const uploaded=await uploadFile({...req.file,originalname:fileName},target.driveId);
   const r=await db.run(`INSERT INTO files (client_id,sender_id,inbox,name,stored,size,mime,folder,folder_id,note,is_read) VALUES($1,$2,0,$3,$4,$5,$6,$7,$8,'',0) RETURNING id`,[cid,req.user.id,fileName,uploaded.stored,req.file.size||0,req.file.mimetype||'',folderPath ? parts[parts.length-1] || '' : '',target.folderId||null]);
   await numberUpload(r.rows[0].id);
+  await recordTiming(req, [r.rows[0].id]);
   await audit(req,'folder_file_uploaded','client',cid,{file_id:r.rows[0].id,relative_path:relative});
   res.json({ok:true,file_id:r.rows[0].id,relative_path:relative});
 });
@@ -1849,6 +1884,7 @@ app.post('/api/admin/incoming/:id/files', requireAdmin, withUpload, async (req, 
   if (req.body.folder_id && !folder) return res.status(400).json({ error: 'invalid_folder' });
   const rows = await saveFiles({ client_id: target.clientId, sender_id: req.user.id, inbox: 0, folder: folder ? folder.name : '', note: '', files: req.files, driveParentId: folder ? folder.drive_id : null, folderId,
     onSaved: (fileId) => attachToIncoming(target.entry, target.clientId, [fileId]) });
+  await recordTiming(req, rows.map((r) => r.id));
   await audit(req, 'incoming_file_uploaded', 'incoming', target.entry.id, { taxpayer: target.entry.taxpayer_name, files: rows.map((r) => r.name) });
   res.json({ ok: true, saved: rows.length });
 });
@@ -1919,13 +1955,54 @@ app.get('/api/admin/uploads-report', requireAdmin, async (req, res) => {
     WHERE ${where.join(' AND ')}
     ORDER BY day DESC, c.name, f.created_at, f.id
   `, params);
+  res.json({ uploads: await withPlaces(rows) });
+});
+
+// Adds each upload's folder path and its incoming-register numbers.
+async function withPlaces(rows) {
   const paths = await folderPaths([...new Set(rows.map((r) => r.client_id))]);
   const links = rows.length ? await db.all(`
     SELECT i.file_id, i.item_no, r.ref_year, r.ref_no, r.last_item FROM incoming_files i JOIN incoming_register r ON r.id=i.incoming_id
     WHERE i.file_id=ANY($1::int[]) ORDER BY r.id`, [rows.map((r) => r.id)]) : [];
   const entries = new Map();
   for (const { file_id, ...l } of links) entries.set(file_id, [...(entries.get(file_id) || []), l]);
-  res.json({ uploads: rows.map((r) => ({ ...r, folder_path: paths.get(r.folder_id) || '', entries: entries.get(r.id) || [] })) });
+  return rows.map((r) => ({ ...r, folder_path: paths.get(r.folder_id) || '', entries: entries.get(r.id) || [] }));
+}
+
+/* ------------------------------ daily work report ------------------------------ */
+// Everyone sees their own work; the owner and staff with view_files see everyone's.
+app.get('/api/admin/work-report', requireAdmin, async (req, res) => {
+  const from = String(req.query.from || ''), to = String(req.query.to || '');
+  if (!isDay(from) || !isDay(to) || from > to) return res.status(400).json({ error: 'invalid_date' });
+  const all = await can(db, req.user, 'view_files');
+  const params = [];
+  const add = (value) => `$${params.push(value)}`;
+  const range = (col) => `${col} >= (${add(from)}::date)::timestamp AT TIME ZONE 'Africa/Cairo' AND ${col} < (${add(to)}::date + 1)::timestamp AT TIME ZONE 'Africa/Cairo'`;
+  const where = [range('f.created_at'), `s.role='admin'`];
+  let staffId = null;
+  if (!all) staffId = req.user.id;
+  else if (/^\d{1,9}$/.test(String(req.query.staff || ''))) staffId = Number(req.query.staff);
+  if (staffId) where.push(`f.sender_id=${add(staffId)}`);
+  if (all) {
+    const scope = await adminClientScope(req);
+    if (scope) where.push(`f.client_id=ANY(${add([...scope])}::int[])`);
+  }
+  const rows = await db.all(`
+    SELECT f.id, f.name, f.size, f.mime, f.inbox, f.folder_id, f.client_id, c.name AS client_name, c.name_ar AS client_name_ar,
+           f.sender_id, s.name AS sender_name, s.name_ar AS sender_name_ar, ${UPLOAD_KIND} AS kind, f.ref_year, f.ref_no, f.prep_sec, f.upload_sec,
+           to_char(f.created_at AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD') AS day, to_char(f.created_at AT TIME ZONE 'Africa/Cairo','HH24:MI') AS time
+    FROM files f JOIN users c ON c.id=f.client_id JOIN users s ON s.id=f.sender_id
+    WHERE ${where.join(' AND ')}
+    ORDER BY f.created_at, f.id
+  `, params);
+  const activity = await db.all(`
+    SELECT a.user_id, u.name, u.name_ar, to_char(a.day,'YYYY-MM-DD') AS day,
+           to_char(a.first_seen AT TIME ZONE 'Africa/Cairo','HH24:MI') AS first_seen, to_char(a.last_seen AT TIME ZONE 'Africa/Cairo','HH24:MI') AS last_seen
+    FROM staff_activity a JOIN users u ON u.id=a.user_id
+    WHERE a.day BETWEEN $1::date AND $2::date ${staffId ? 'AND a.user_id=$3' : ''}
+    ORDER BY a.day, u.name`, staffId ? [from, to, staffId] : [from, to]);
+  const staff = all ? await db.all(`SELECT id, name, name_ar FROM users WHERE role='admin' ORDER BY name, id`) : [];
+  res.json({ all, me: req.user.id, rows: await withPlaces(rows), activity, staff });
 });
 
 /* ------------------------------ missing documents ------------------------------ */

@@ -574,7 +574,11 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
 .nm-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-block-end:12px}.nm-box[hidden]{display:none}.nm-box .grid2{margin-block-start:8px}
 @media (max-width:640px){.today-grid{grid-template-columns:1fr}}
 @page wide{size:landscape}
-@media print{:is(#tab-missing,#tab-incoming,#tab-uploads){page:wide}:is(#tab-missing,#tab-uploads) .tag{background:none;padding:0}}
+@media print{:is(#tab-missing,#tab-incoming,#tab-uploads,#tab-work){page:wide}:is(#tab-missing,#tab-uploads,#tab-work) .tag{background:none;padding:0}}
+.wr-note{font-size:12.5px;margin:10px 0 0}
+.wr-min{white-space:nowrap;font-variant-numeric:tabular-nums}
+.wr-long td{background:#FFF4E5}
+.wr-sum-total :is(td,th){font-weight:700;background:#FBF8EF}
 
 /* standard folders */
 .ft-layout{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-block-end:14px}
@@ -589,10 +593,10 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
 .ft-name{flex:1;min-width:0;overflow-wrap:anywhere}
 @media (max-width:640px){.inc-filters{grid-template-columns:1fr}.inc-row{grid-template-columns:1fr;gap:8px;padding-block-end:10px;border-bottom:1px dashed var(--line,#ddd)}}
 @media print{
-  body:has(:is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry):not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
-  body:has(:is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry):not([hidden])){display:block;background:#fff}
+  body:has(:is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry,#tab-work):not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
+  body:has(:is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry,#tab-work):not([hidden])){display:block;background:#fff}
   .inc-print-head{display:block;margin-block-end:12px}
-  :is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry) .table-card{box-shadow:none;overflow:visible}
-  :is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry) .tbl :is(td,th){border:1px solid #999;padding:6px 8px}
+  :is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry,#tab-work) .table-card{box-shadow:none;overflow:visible}
+  :is(#tab-incoming,#tab-uploads,#tab-missing,#tab-expiry,#tab-work) .tbl :is(td,th){border:1px solid #999;padding:6px 8px}
   .inc-link{color:inherit;text-decoration:none}
 }

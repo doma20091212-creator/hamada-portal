@@ -77,7 +77,7 @@
     render();
   }
 
-  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), uploads: t('uploads_report'), today: t('today_page'), missing: t('missing_report'), expiry: t('expiry_dates'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
+  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), uploads: t('uploads_report'), work: t('work_report'), today: t('today_page'), missing: t('missing_report'), expiry: t('expiry_dates'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
 
   function render() {
     document.getElementById('pageTitle').textContent = TAB_TITLE();
@@ -88,6 +88,7 @@
     if (S.tab === 'files') loadAllFiles();
     if (S.tab === 'incoming') window.Incoming.show(S.clients, { upload: has('upload_files'), folders: has('manage_folders') });
     if (S.tab === 'uploads') window.Uploads.show(S.clients);
+    if (S.tab === 'work') window.WorkReport.show();
     if (S.tab === 'today') window.Followup.today(S.clients);
     if (S.tab === 'missing') window.Followup.missing(S.clients, has('upload_files'));
     if (S.tab === 'expiry') window.Followup.expiry(S.clients, has('upload_files'));
@@ -749,6 +750,7 @@
       <div class="empty" id="fmEmpty" hidden><div class="big"><svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M3 5h6l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 4v10h18V9H3Z"/></svg></div>${esc(t('no_files_client'))}</div>`;
     const entry = UI.openModal(html, { wide: true });
     entry.box.querySelector('#fmX').onclick = () => UI.closeModal();
+    let prepFrom = Date.now(); // the work report counts the time from here to pressing upload
 
     let fmSearchDebounce;
     entry.box.querySelector('#fmSearch').addEventListener('input', (e) => {
@@ -764,7 +766,7 @@
 
     const folderBtn=entry.box.querySelector('#fmFolderUploadBtn'), folderInput=entry.box.querySelector('#fmFolderInput');
     folderBtn.onclick=()=>folderInput.click();
-    folderInput.onchange=async()=>{const picked=[...(folderInput.files||[])];if(!picked.length)return;const baseParent=document.getElementById('fmFolderId').value||'';let done=0;folderBtn.disabled=true;try{for(const f of picked){const fd=new FormData();fd.append('file',f,f.name);fd.append('relative_path',f.webkitRelativePath||f.name);if(baseParent)fd.append('parent_id',baseParent);await UI.api(`/admin/clients/${client.id}/folder-upload`,{method:'POST',body:fd,loadingMessage:`${t('uploading')} ${done+1}/${picked.length}`});done++;}UI.toast(`${done} ${t('uploaded_n')}`,'ok');const d=await UI.api('/admin/client-folders/'+client.id);S.folderView=d;renderFolderTable();await Promise.all([loadStats(),loadClients()]);renderClients();}catch(e){UI.errToast(e);}finally{folderBtn.disabled=false;folderInput.value='';}};
+    folderInput.onchange=async()=>{const picked=[...(folderInput.files||[])];if(!picked.length)return;const baseParent=document.getElementById('fmFolderId').value||'';let done=0;folderBtn.disabled=true;const prepShare=(Date.now()-prepFrom)/picked.length;prepFrom=Date.now();try{for(const f of picked){const fd=new FormData();fd.append('prep_ms',String(Math.round(prepShare)));fd.append('file',f,f.name);fd.append('relative_path',f.webkitRelativePath||f.name);if(baseParent)fd.append('parent_id',baseParent);await UI.api(`/admin/clients/${client.id}/folder-upload`,{method:'POST',body:fd,loadingMessage:`${t('uploading')} ${done+1}/${picked.length}`});done++;}UI.toast(`${done} ${t('uploaded_n')}`,'ok');const d=await UI.api('/admin/client-folders/'+client.id);S.folderView=d;renderFolderTable();await Promise.all([loadStats(),loadClients()]);renderClients();}catch(e){UI.errToast(e);}finally{folderBtn.disabled=false;folderInput.value='';}};
     function renderPending() {
       const ul = document.getElementById('fmPend');
       ul.innerHTML = S.pending.map((f, i) => `<li><span>${UI.icon('file')}</span><span class="nm">${esc(f.name)}</span><span class="muted">${window.I18N.fmtSize(f.size)}</span><button class="rm" data-i="${i}">✕</button></li>`).join('');
@@ -796,6 +798,7 @@
     document.getElementById('fmUpload').onclick = async () => {
       if (!S.pending.length) return;
       const fd = new FormData();
+      fd.append('prep_ms', String(Date.now() - prepFrom));
       for (const f of (document.getElementById('nmUse').checked ? window.RegisterKit.uniformFiles(naming(), S.pending) : S.pending)) fd.append('files', f);
       const folderId = document.getElementById('fmFolderId').value;
       if (folderId) { const node=(S.folderView.folderTree||[]).find(x=>String(x.id)===String(folderId)); fd.append('folder_id',folderId); if(node) fd.append('folder',node.name); }
@@ -804,6 +807,7 @@
       try {
         const r = await UI.api(`/admin/clients/${client.id}/files`, { method: 'POST', body: fd, loadingMessage: t('uploading') });
         UI.toast(`${r.saved} ${t('uploaded_n')}`, 'ok');
+        prepFrom = Date.now();
         S.pending = [];
         document.getElementById('fmPend').innerHTML = '';
         const d = await UI.api('/admin/client-folders/' + client.id);

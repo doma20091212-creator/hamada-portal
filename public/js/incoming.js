@@ -112,8 +112,11 @@
 
   const okFiles = (input) => UI.clientCheckFiles([...input.files]);
 
-  async function upload(entryId, clientId, folderId, files) {
+  // prepMs: time the employee spent before pressing save, for the daily work report.
+  let prepFrom = Date.now();
+  async function upload(entryId, clientId, folderId, files, prepMs) {
     const fd = new FormData();
+    if (prepMs != null) fd.append('prep_ms', String(Math.round(prepMs)));
     fd.append('client_id', clientId);
     if (folderId) fd.append('folder_id', folderId);
     files.forEach((f) => fd.append('files', f));
@@ -225,6 +228,7 @@
     x('q').oninput = drawStored;
     box.querySelectorAll('[name=incMode]').forEach((r) => (r.onchange = refresh));
     x('no').onclick = () => UI.closeModal();
+    const opened = Date.now();
     box.querySelector('form').onsubmit = async (e) => {
       e.preventDefault();
       const clientId = x('client').value;
@@ -233,7 +237,7 @@
       if (mode() === 'new' ? !files.length : !picked.size) return UI.toast(t('err_no_files'), 'err');
       x('ok').disabled = true;
       try {
-        if (mode() === 'new') await upload(entry.id, clientId, x('folder').value, x('uniform').checked ? uniformFiles(naming(), files) : files);
+        if (mode() === 'new') await upload(entry.id, clientId, x('folder').value, x('uniform').checked ? uniformFiles(naming(), files) : files, Date.now() - opened);
         else await UI.api(`/admin/incoming/${entry.id}/link`, { method: 'POST', body: { client_id: clientId, file_ids: [...picked] } });
         UI.closeModal();
         UI.toast(t('saved'), 'ok');
@@ -297,6 +301,7 @@
     if (rows.some((r) => r.picked.length && !r.client)) return UI.toast(t('err_incoming_client'), 'err');
     if (rows.some((r) => r.files.length !== r.picked.length)) return;
     const period = monthOf($('incDate').value);
+    const prep = Date.now() - prepFrom, fileCount = rows.reduce((n, r) => n + r.files.length, 0);
     button.disabled = true;
     try {
       const { ids, refs: numbers } = await UI.api('/admin/incoming', { method: 'POST', body: { received_date: $('incDate').value, entries: rows.map((r) => r.entry) } });
@@ -304,13 +309,14 @@
       const failed = [];
       for (let i = 0; i < rows.length; i++) {
         if (!rows[i].files.length) continue;
-        try { const r = rows[i]; await upload(ids[i], r.client.id, r.folder, r.uniform ? uniformFiles({ client: r.client, doc: r.entry.subject, period }, r.files) : r.files); }
+        try { const r = rows[i]; await upload(ids[i], r.client.id, r.folder, r.uniform ? uniformFiles({ client: r.client, doc: r.entry.subject, period }, r.files) : r.files, prep * r.files.length / fileCount); }
         catch (e) { UI.errToast(e); failed.push(refs[i]); }
       }
       if (failed.length) UI.toast(`${t('inc_upload_partial')} ${failed.join('، ')}`, 'err');
       else UI.toast(`${t('inc_saved_as')} ${refs.length > 2 ? `${refs[0]} ← ${refs[refs.length - 1]}` : refs.join('، ')}`, 'ok');
       $('incRows').innerHTML = '';
       addRow();
+      prepFrom = Date.now();
       await load();
     } catch (e) { UI.errToast(e); }
     button.disabled = false;
@@ -336,6 +342,7 @@
       addRow();
     }
     $('incForm').hidden = !perms.upload;
+    if (!$('incRows').querySelector('input[type=file]')?.files.length) prepFrom = Date.now();
     load();
   }
 
