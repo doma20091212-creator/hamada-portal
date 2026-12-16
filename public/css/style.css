@@ -605,3 +605,22 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
 #missTbl td[rowspan] { vertical-align: middle; }
 #missTbl tr.miss-first > td { border-top: 2px solid #c9c2b0; }
 #missTbl .miss-year { background: #f6f3ec; white-space: nowrap; }
+
+/* نواقص الممولين: الطباعة و PDF على A4 بالعرض — الجدول كله في عرض الصفحة */
+@media print {
+  @page wide { size: A4 landscape; margin: 8mm; }
+  #tab-missing { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #tab-missing .inc-print-head h2 { font-size: 16px; margin: 0 0 2px; }
+  #tab-missing .inc-print-head p { font-size: 11px; margin: 0; }
+  #tab-missing .table-card { margin: 0 0 8px !important; border: 0; padding: 0; }
+  #missGroupsTbl { font-size: 10px !important; width: auto; min-width: 50%; }
+  #missTbl { width: 100%; table-layout: fixed; font-size: 9px; line-height: 1.25; border-collapse: collapse; }
+  #missTbl thead { display: table-header-group; }
+  #missTbl :is(td, th) { padding: 2px 3px !important; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+  #missTbl th { font-size: 8.5px; background: #ece6d6 !important; color: #222; }
+  #missTbl th.miss-grp { width: 8%; } #missTbl th.miss-name { width: 12%; } #missTbl th.miss-year { width: 3.5%; }
+  #missTbl td:nth-child(2) { text-align: start; }
+  #missTbl .miss-client { break-inside: avoid; page-break-inside: avoid; }
+  #missTbl .tag, #missTbl button.tag { font: inherit; border: 0; background: none !important; padding: 0; color: inherit; }
+  #missTbl .tag.red { color: #b3261e; font-weight: 700; } #missTbl .tag.green { color: #1e7d4f; } #missTbl .tag.gray { color: #777; }
+}
