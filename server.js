@@ -2006,22 +2006,25 @@ app.get('/api/admin/work-report', requireAdmin, async (req, res) => {
 });
 
 /* ------------------------------ missing documents ------------------------------ */
-// The layout's required folders: legal ones once, yearly ones for the chosen year.
-function requiredDocs(layout, year) {
+// The layout's required folders: legal ones once, yearly ones for each chosen year (newest first).
+function requiredDocs(layout, years) {
   const docs = [];
   const visit = (nodes, path, docYear) => nodes.forEach((n) => {
     const here = [...path, n.name];
     if (n.required) docs.push({ key: here.map(foldText).join('|'), label: n.name, year: docYear, path: here });
     visit(n.items, here, docYear);
   });
-  for (const section of layout) visit(section.items, section.yearly ? [section.name, String(year)] : [section.name], section.yearly ? year : null);
+  for (const section of layout) if (!section.yearly) visit(section.items, [section.name], null);
+  for (const year of years) for (const section of layout) if (section.yearly) visit(section.items, [section.name, String(year)], year);
   return docs;
 }
 
 app.get('/api/admin/missing-docs', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'view_files'))) return res.status(403).json({ error: 'permission_denied' });
-  const year = templateFrom(req.query.year);
-  if (!year) return res.status(400).json({ error: 'invalid_data' });
+  // year=all shows every year from the oldest year folder up to last year.
+  const allYears = req.query.year === 'all';
+  const year = allYears ? null : templateFrom(req.query.year);
+  if (!allYears && !year) return res.status(400).json({ error: 'invalid_data' });
   const params = [];
   const add = (value) => `$${params.push(value)}`;
   const where = [`c.role='client'`];
@@ -2034,8 +2037,25 @@ app.get('/api/admin/missing-docs', requireAdmin, async (req, res) => {
   if (name) where.push(name);
   const clients = await db.all(`SELECT c.id, c.name AS client_name, c.name_ar AS client_name_ar, g.name AS group_name FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE ${where.join(' AND ')} ORDER BY g.name NULLS LAST, c.name`, params);
   const ids = clients.map((c) => c.id);
-  const docs = requiredDocs(await folderLayout(), year);
+  const layout = await folderLayout();
   const folders = ids.length ? await db.all(`SELECT f.id, f.client_id, f.parent_id, f.name, (SELECT COUNT(*)::int FROM files x WHERE x.folder_id=f.id AND x.inbox=0) AS n FROM folders f WHERE f.client_id=ANY($1::int[])`, [ids]) : [];
+  // Each client's oldest year folder, so years before it are not counted as missing.
+  const yearlySections = new Set(layout.filter((s) => s.yearly).map((s) => foldText(s.name)));
+  const sectionIds = new Set(folders.filter((f) => !f.parent_id && yearlySections.has(foldText(f.name))).map((f) => f.id));
+  const firstYear = new Map();
+  for (const f of folders) {
+    if (!sectionIds.has(f.parent_id) || !/^\d{4}$/.test(foldText(f.name))) continue;
+    const y = Number(foldText(f.name));
+    if (y >= 2000 && y <= cairoYear() && !(firstYear.get(f.client_id) <= y)) firstYear.set(f.client_id, y);
+  }
+  let years = [year];
+  if (allYears) {
+    const last = cairoYear() - 1;
+    const first = Math.min(last, ...firstYear.values());
+    years = [];
+    for (let y = last; y >= first; y--) years.push(y);
+  }
+  const docs = requiredDocs(layout, years);
   const exempt = new Set(ids.length ? (await db.all(`SELECT client_id, doc_key FROM client_doc_exempt WHERE client_id=ANY($1::int[])`, [ids])).map((r) => `${r.client_id}|${r.doc_key}`) : []);
 
   const children = new Map();
@@ -2053,6 +2073,7 @@ app.get('/api/admin/missing-docs', requireAdmin, async (req, res) => {
     c.docs = {};
     c.missing = 0;
     for (const d of docs) {
+      if (allYears && d.year && firstYear.has(c.id) && d.year < firstYear.get(c.id)) { c.docs[d.key] = 'na'; continue; }
       const n = filesAt(c.id, d.path);
       const value = n || (exempt.has(`${c.id}|${d.key}`) ? 'exempt' : 0);
       c.docs[d.key] = value;

@@ -64,7 +64,7 @@
 
     $('missPrintTitle').textContent = t('missing_report');
     $('missPrintSub').textContent = [
-      `${t('miss_year')}: ${filter.year}`,
+      `${t('miss_year')}: ${filter.year === 'all' ? t('miss_all_years') : filter.year}`,
       filter.group && `${t('central_account')}: ${chosen($('missGroup'))}`,
       filter.name && `${t('taxpayer_name')}: ${filter.name}`,
       `${t('miss_total')}: ${total}`,
@@ -84,6 +84,7 @@
     $('missEmpty').textContent = t(d.docs.length ? 'miss_none' : 'miss_no_docs');
     const cell = (c, doc) => {
       const v = c.docs[doc.key];
+      if (v === 'na') return '<span class="muted">—</span>';
       if (v === 'exempt') return canEdit ? `<button type="button" class="tag gray" data-exempt="0" data-client="${c.id}" data-key="${esc(doc.key)}" title="${esc(t('miss_restore'))}">${esc(t('miss_exempt'))}</button>` : `<span class="tag gray">${esc(t('miss_exempt'))}</span>`;
       if (v > 0) return `<span class="tag green">✓ ${v}</span>`;
       return canEdit ? `<button type="button" class="tag red" data-exempt="1" data-client="${c.id}" data-key="${esc(doc.key)}" title="${esc(t('miss_mark_exempt'))}">${esc(t('miss_missing'))}</button>` : `<span class="tag red">${esc(t('miss_missing'))}</span>`;
@@ -106,10 +107,10 @@
     if (!missBound) {
       missBound = true;
       const year = Number(Kit.today().slice(0, 4));
-      const years = [];
+      const years = [['all', t('miss_all_years')]];
       for (let y = year; y >= 2015; y--) years.push([y, y]);
-      // The current year's annual returns are not due yet, so start from the last finished year.
-      options($('missYear'), years, String(year - 1));
+      // All years by default; the current year's returns are not due yet, so "all" stops at last year.
+      options($('missYear'), years, 'all');
       $('missFilter').onsubmit = (e) => { e.preventDefault(); loadMissing(); };
       $('missPrint').onclick = () => window.print();
     }
