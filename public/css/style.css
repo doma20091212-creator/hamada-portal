@@ -624,3 +624,36 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
   #missTbl .tag, #missTbl button.tag { font: inherit; border: 0; background: none !important; padding: 0; color: inherit; }
   #missTbl .tag.red { color: #b3261e; font-weight: 700; } #missTbl .tag.green { color: #1e7d4f; } #missTbl .tag.gray { color: #777; }
 }
+
+/* التقرير الشامل */
+.pf-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-block-end:16px}
+.pf-card{background:#fff;border:1px solid var(--line,#e3e7ee);border-radius:12px;padding:14px 16px;text-align:center}
+.pf-card:first-child{border:2px solid #C9A24A}
+.pf-card-t{font-weight:700;margin-block-end:4px}
+.pf-num{font-size:40px;font-weight:800;line-height:1.1;color:#1B2A4E;margin-block-end:6px}
+.pf-when{font-size:12px;margin-block-start:6px}
+.pf-block{margin-block-end:16px}
+.pf-block h3{margin:0 0 10px}
+.pf-head{margin:22px 0 10px}
+.pf-note{font-size:12px;margin:8px 0 0}
+.pf-up{color:#187A4C;font-weight:700}.pf-down{color:#B23B31;font-weight:700}
+.pf-trend-card{padding:14px 16px}
+.pf-trend{display:flex;align-items:flex-end;gap:6px;height:170px;padding-block-start:18px}
+.pf-bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0;font-size:11px}
+.pf-bar span{display:block;width:70%;background:#C9D3E3;border-radius:4px 4px 0 0;order:2}
+.pf-bar b{order:1;font-size:11px;margin-block-end:2px}
+.pf-bar i{order:3;font-style:normal;color:#6B7A90;margin-block-start:4px;white-space:nowrap}
+.pf-bar.best span{background:#C9A24A}.pf-bar.cur span{background:#1B2A4E}
+@media (max-width:760px){.pf-cards{grid-template-columns:1fr}}
+@media print{
+  body:has(#tab-perf:not([hidden])) :is(.side,.topbar,.stats-row,.inc-noprint,.toasts){display:none!important}
+  body:has(#tab-perf:not([hidden])){display:block;background:#fff}
+  #tab-perf{page:wide;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:11px}
+  #tab-perf .table-card{box-shadow:none;overflow:visible}
+  #tab-perf .tbl{width:100%}
+  #tab-perf .tbl :is(td,th){border:1px solid #999;padding:4px 6px;font-size:10.5px}
+  #tab-perf .pf-card{padding:8px}#tab-perf .pf-num{font-size:28px}
+  #tab-perf .pf-block{break-inside:avoid;margin-block-end:10px;box-shadow:none}
+  #tab-perf .pf-head{break-before:page;margin-block-start:0}
+  #tab-perf .pf-trend{height:120px}
+}
