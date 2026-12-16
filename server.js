@@ -2189,6 +2189,129 @@ app.get('/api/admin/today', requireAdmin, async (req, res) => {
   });
 });
 
+/* ------------------------------ performance report (owner only) ------------------------------ */
+// One period (a day, 7 days or 30 days) against the one before it and the best of the 12 before it.
+// The score is out of 100; a part with nothing to measure in that period is left out and the rest are scaled up.
+const PERF_LEN = { day: 1, week: 7, month: 30 };
+const PERF_WEIGHTS = { incoming: 25, replies: 25, inbox: 15, volume: 20, expiry: 15 };
+const PERF_STAFF_WEIGHTS = { incoming: 25, replies: 25, volume: 20 };
+const PERF_PERIODS = 13; // the period itself and the 12 before it
+const shiftDay = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const perfScore = (rates, weights) => {
+  let sum = 0, w = 0;
+  for (const [k, wt] of Object.entries(weights)) if (rates[k] != null) { sum += wt * rates[k]; w += wt; }
+  return w ? Math.round((sum / w) * 100) : null;
+};
+
+app.get('/api/admin/performance', requireAdmin, async (req, res) => {
+  if (!(await isOwner(db, req.user.id))) return res.status(403).json({ error: 'permission_denied' });
+  const period = PERF_LEN[req.query.period] ? String(req.query.period) : 'day';
+  const len = PERF_LEN[period];
+  const today = (await db.get(`SELECT to_char(${CAIRO_TODAY},'YYYY-MM-DD') AS d`)).d;
+  const end = String(req.query.end || '') || shiftDay(today, -1);
+  if (!isDay(end) || end > today) return res.status(400).json({ error: 'invalid_date' });
+  const range = (i) => ({ from: shiftDay(end, -i * len - len + 1), to: shiftDay(end, -i * len) });
+  const first = range(PERF_PERIODS - 1 + 4).from; // 4 more periods: the volume baseline of the oldest one
+  const span = (col) => `${col} >= ($1::date)::timestamp AT TIME ZONE 'Africa/Cairo' AND ${col} < ($2::date + 1)::timestamp AT TIME ZONE 'Africa/Cairo'`;
+  const cairoDay = (col) => `to_char(${col} AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD')`;
+  const win = [first, end];
+
+  const [incoming, messages, files, activity, expiries, staff] = await Promise.all([
+    // Registered on time = a document linked to it by the end of the second day after it arrived.
+    db.all(`SELECT to_char(r.received_date,'YYYY-MM-DD') AS d, r.created_by AS who,
+              EXISTS (SELECT 1 FROM incoming_files i WHERE i.incoming_id=r.id AND i.created_at < (r.received_date + 3)::timestamp AT TIME ZONE 'Africa/Cairo') AS ok,
+              r.received_date + 3 <= ${CAIRO_TODAY} AS due
+            FROM incoming_register r WHERE r.received_date BETWEEN $1::date AND $2::date`, win),
+    // Each taxpayer message and the office's first reply after it.
+    db.all(`SELECT ${cairoDay('m.created_at')} AS d, rp.sender_id AS who, EXTRACT(EPOCH FROM rp.created_at - m.created_at) / 60 AS mins,
+              NOW() - m.created_at >= interval '24 hours' AS due
+            FROM chat_messages m
+            LEFT JOIN LATERAL (SELECT a.sender_id, a.created_at FROM chat_messages a
+                               WHERE a.client_id=m.client_id AND a.sender_role='admin' AND a.created_at > m.created_at ORDER BY a.created_at LIMIT 1) rp ON TRUE
+            WHERE m.sender_role='client' AND ${span('m.created_at')}`, win),
+    db.all(`SELECT ${cairoDay('f.created_at')} AS d, f.sender_id AS who, s.role, f.inbox
+            FROM files f LEFT JOIN users s ON s.id=f.sender_id WHERE ${span('f.created_at')}`, win),
+    db.all(`SELECT to_char(day,'YYYY-MM-DD') AS d, user_id AS who, GREATEST(EXTRACT(EPOCH FROM last_seen - first_seen) / 60, 0) AS mins
+            FROM staff_activity WHERE day BETWEEN $1::date AND $2::date`, win),
+    db.all(`SELECT to_char(expires_on,'YYYY-MM-DD') AS e, to_char(created_at AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD') AS c FROM client_expiries`),
+    db.all(`SELECT id, name, name_ar FROM users WHERE role='admin' AND active=1 ORDER BY name, id`),
+  ]);
+
+  const inRange = (rows, r, who) => rows.filter((x) => x.d >= r.from && x.d <= r.to && (who == null || x.who === who));
+  const office = files.filter((f) => f.role === 'admin' && Number(f.inbox) === 0);
+  const fromClients = files.filter((f) => f.role === 'client' || f.role === 'portfolio');
+  const uploadsIn = (i, who) => inRange(office, range(i), who).length;
+
+  function measure(i, who = null) {
+    const r = range(i);
+    const inc = inRange(incoming, r, who);
+    const incDue = inc.filter((x) => x.ok || x.due);
+    const msgAll = inRange(messages, r);
+    const msg = who == null ? msgAll : msgAll.filter((x) => x.who === who);
+    const replied = msg.filter((x) => x.mins != null);
+    const fast = replied.filter((x) => Number(x.mins) <= 1440);
+    const msgDue = who == null ? msg.filter((x) => x.mins != null || x.due) : replied;
+    const cf = who == null ? inRange(fromClients, r) : [];
+    const uploads = uploadsIn(i, who);
+    const base = [1, 2, 3, 4].map((k) => uploadsIn(i + k, who));
+    const baseAvg = base.reduce((s, n) => s + n, 0) / base.length;
+    const exp = who == null ? expiries.filter((x) => x.c <= r.to) : [];
+    const rates = {
+      incoming: incDue.length ? inc.filter((x) => x.ok).length / incDue.length : null,
+      replies: msgDue.length ? fast.length / msgDue.length : null,
+      inbox: cf.length ? cf.filter((f) => Number(f.inbox) === 0).length / cf.length : null,
+      volume: baseAvg > 0 ? Math.min(1, uploads / baseAvg) : uploads > 0 ? 1 : null,
+      expiry: exp.length ? exp.filter((x) => x.e >= r.to).length / exp.length : null,
+    };
+    if (who != null) { delete rates.inbox; delete rates.expiry; }
+    return {
+      ...r,
+      score: perfScore(rates, who == null ? PERF_WEIGHTS : PERF_STAFF_WEIGHTS),
+      rates,
+      incoming: inc.length,
+      incoming_ok: inc.filter((x) => x.ok).length,
+      messages: msg.length,
+      replied: replied.length,
+      reply_avg_min: replied.length ? Math.round(replied.reduce((s, x) => s + Number(x.mins), 0) / replied.length) : null,
+      client_files: cf.length,
+      client_files_filed: cf.filter((f) => Number(f.inbox) === 0).length,
+      uploads,
+      uploads_base: Math.round(baseAvg * 10) / 10,
+      active_min: Math.round(inRange(activity, r, who).reduce((s, x) => s + Number(x.mins), 0)),
+    };
+  }
+
+  const periods = Array.from({ length: PERF_PERIODS }, (_, i) => measure(i));
+  let best = null;
+  // Only a period with real work in it can be the best one (not a quiet one scored on expiry dates alone).
+  const worked = (p) => p.incoming + p.messages + p.uploads + p.client_files > 0;
+  for (let i = 1; i < periods.length; i++) if (periods[i].score != null && worked(periods[i]) && (best == null || periods[i].score > periods[best].score)) best = i;
+
+  // What is still waiting now, whatever the period.
+  const [noDocs, inbox, unanswered] = await Promise.all([
+    db.all(`SELECT r.id, r.ref_year, r.ref_no, r.taxpayer_name, r.subject, to_char(r.received_date,'YYYY-MM-DD') AS received_date, (${CAIRO_TODAY} - r.received_date)::int AS days
+            FROM incoming_register r WHERE NOT EXISTS (SELECT 1 FROM incoming_files i WHERE i.incoming_id=r.id) ORDER BY r.received_date, r.id`),
+    db.all(`SELECT f.id, f.name, c.name AS client_name, c.name_ar AS client_name_ar, ${cairoDay('f.created_at')} AS day
+            FROM files f JOIN users c ON c.id=f.client_id WHERE f.inbox=1 ORDER BY f.created_at`),
+    db.all(`SELECT * FROM (SELECT DISTINCT ON (m.client_id) m.client_id, c.name AS client_name, c.name_ar AS client_name_ar, m.sender_role,
+              ${cairoDay('m.created_at')} AS day, to_char(m.created_at AT TIME ZONE 'Africa/Cairo','HH24:MI') AS time, left(m.message, 140) AS message
+            FROM chat_messages m JOIN users c ON c.id=m.client_id ORDER BY m.client_id, m.created_at DESC) z WHERE sender_role='client' ORDER BY day, time`),
+  ]);
+  const cur = range(0);
+  const done = await db.all(`SELECT r.ref_year, r.ref_no, r.taxpayer_name, r.subject, to_char(r.received_date,'YYYY-MM-DD') AS received_date, u.name AS by_name, u.name_ar AS by_name_ar,
+            (SELECT count(*) FROM incoming_files i WHERE i.incoming_id=r.id)::int AS docs
+          FROM incoming_register r LEFT JOIN users u ON u.id=r.created_by WHERE r.received_date BETWEEN $1::date AND $2::date ORDER BY r.received_date, r.id`, [cur.from, cur.to]);
+
+  res.json({
+    period, len, today, weights: PERF_WEIGHTS, staff_weights: PERF_STAFF_WEIGHTS,
+    periods, best,
+    staff: staff.map((s) => ({ id: s.id, name: s.name, name_ar: s.name_ar, now: measure(0, s.id), before: measure(1, s.id) }))
+      .filter((s) => s.now.incoming + s.now.replied + s.now.uploads + s.now.active_min + s.before.incoming + s.before.replied + s.before.uploads > 0),
+    incoming: done,
+    waiting: { no_docs: noDocs, inbox, unanswered, expiring: await listExpiries(req, { state: 'alert' }) },
+  });
+});
+
 /* ------------------------------ portal settings ------------------------------ */
 app.get('/api/settings', requireAdmin, async (req,res)=>{
   if(!(await requirePermission(req,res,'settings')))return res.status(403).json({error:'permission_denied'}); const rows=await db.all(`SELECT key,value,updated_at FROM portal_settings WHERE key LIKE 'brand.%' ORDER BY key`); res.json({settings:Object.fromEntries(rows.map(r=>[r.key,r.value]))});
