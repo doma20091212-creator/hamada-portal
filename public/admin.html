@@ -39,6 +39,7 @@
       <button class="side-close" id="sideClose" aria-label="Close menu" type="button">&times;</button>
     </div>
     <nav class="side-nav">
+      <button class="navlink" data-tab="perf" id="perfNav" hidden><span class="ni">★</span><span data-i18n="perf_report">Comprehensive report</span></button>
       <button class="navlink" data-tab="today" id="todayNav" hidden><span class="ni">☀</span><span data-i18n="today_page">Today</span></button>
       <button class="navlink active" data-tab="clients"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M3 5h6l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 4v10h18V9H3Z"/></svg></span><span data-i18n="clients">Clients</span></button>
       <button class="navlink" data-tab="inbox"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M3 3h18a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 10 3.2 3.2H9l1-1h4l1 1h2.8L21 13V5H3v8Z"/></svg></span><span data-i18n="inbox">Inbox</span><span class="nav-badge" id="inboxBadge" hidden></span></button>
@@ -197,6 +198,31 @@
         <div class="card table-card inc-scroll"><table class="tbl" id="wrTbl"></table><div class="empty" id="wrEmpty" hidden></div></div>
       </section>
 
+      <section class="tab" id="tab-perf" hidden>
+        <form class="card inc-card inc-noprint" id="pfFilter">
+          <h2 data-i18n="perf_report">Comprehensive report</h2><p class="muted" data-i18n="pf_hint"></p>
+          <div class="inc-filters">
+            <label class="field"><span data-i18n="pf_period">Period</span><select class="input" id="pfPeriod"></select></label>
+            <label class="field"><span data-i18n="pf_end">Up to</span><input class="input" id="pfEnd" type="date" required></label>
+          </div>
+          <div class="toolbar-actions"><button class="btn primary" type="submit" data-i18n="show_report">Show report</button><button class="btn ghost" type="button" id="pfPrint" data-i18n="print_report">Print / PDF</button></div>
+        </form>
+        <div class="inc-print-head"><h2 data-i18n="perf_report">Comprehensive report</h2><p id="pfPrintSub"></p></div>
+        <div id="pfBody" hidden>
+          <div class="pf-cards" id="pfCards"></div>
+          <div class="card table-card pf-block"><h3 id="pfGrade"></h3><table class="tbl" id="pfParts"></table></div>
+          <div class="card table-card pf-block inc-scroll"><table class="tbl" id="pfCompare"></table></div>
+          <div class="card pf-block pf-trend-card"><h3 data-i18n="pf_trend">Score of the last 13 periods</h3><div class="pf-trend" id="pfTrend"></div></div>
+          <div class="card table-card pf-block inc-scroll"><h3 data-i18n="pf_staff">Each employee</h3><table class="tbl" id="pfStaff"></table><p class="muted" id="pfStaffEmpty" data-i18n="pf_none" hidden></p><p class="muted pf-note" id="pfStaffNote"></p></div>
+          <div class="card table-card pf-block inc-scroll"><h3 data-i18n="pf_done">Incoming in this period</h3><table class="tbl" id="pfDone"></table><p class="muted" id="pfDoneEmpty" data-i18n="pf_none" hidden></p></div>
+          <h2 class="pf-head" data-i18n="pf_waiting">Waiting now</h2>
+          <div class="card table-card pf-block inc-scroll" id="pfWaitIncoming"></div>
+          <div class="card table-card pf-block inc-scroll" id="pfWaitInbox"></div>
+          <div class="card table-card pf-block inc-scroll" id="pfWaitMsgs"></div>
+          <div class="card table-card pf-block inc-scroll" id="pfWaitExp"></div>
+        </div>
+      </section>
+
       <section class="tab" id="tab-today" hidden><div class="today-grid" id="todayCards"></div></section>
 
       <section class="tab" id="tab-missing" hidden>
@@ -279,6 +305,7 @@
   <script src="/js/folder-template.js"></script>
   <script src="/js/followup.js"></script>
   <script src="/js/workreport.js"></script>
+  <script src="/js/perfreport.js"></script>
   <script src="/js/admin.js"></script>
 </body>
 </html>
