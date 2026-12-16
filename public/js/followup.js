@@ -89,7 +89,26 @@
       if (v > 0) return `<span class="tag green">✓ ${v}</span>`;
       return canEdit ? `<button type="button" class="tag red" data-exempt="1" data-client="${c.id}" data-key="${esc(doc.key)}" title="${esc(t('miss_mark_exempt'))}">${esc(t('miss_missing'))}</button>` : `<span class="tag red">${esc(t('miss_missing'))}</span>`;
     };
-    $('missTbl').innerHTML = !rows.length || !d.docs.length ? '' : `<thead><tr><th>${esc(t('central_account'))}</th><th>${esc(t('taxpayer_name'))}</th>${d.docs.map((x) => `<th>${esc(x.label)}${x.year ? `<div class="cell-sub">${x.year}</div>` : ''}</th>`).join('')}<th>${esc(t('miss_total'))}</th></tr></thead><tbody>${rows.map((c) => `<tr><td>${esc(groupName(c))}</td><td><b>${esc(name(c))}</b></td>${d.docs.map((x) => `<td>${cell(c, x)}</td>`).join('')}<td>${c.missing}</td></tr>`).join('')}</tbody>`;
+    // صف لكل سنة: المستندات الثابتة مرة واحدة للممول، وعمود «السنوات» وجنبه مستندات السنة
+    const base = (x) => (x.year ? x.key.split('|').filter((p) => p !== String(x.year)).join('|') : x.key);
+    const legal = d.docs.filter((x) => !x.year);
+    const cols = []; const colOf = new Map();
+    for (const x of d.docs.filter((x) => x.year)) { const b = base(x); if (!colOf.has(b)) { colOf.set(b, cols.length); cols.push(x.label); } }
+    const years = [...new Set(d.docs.filter((x) => x.year).map((x) => x.year))];
+    const at = new Map(d.docs.filter((x) => x.year).map((x) => [`${x.year}|${base(x)}`, x]));
+    const yearMissing = (c, y) => [...colOf.keys()].reduce((s, b) => { const x = at.get(`${y}|${b}`); return s + (x && c.docs[x.key] === 0 ? 1 : 0); }, 0);
+    const yearRows = (c) => {
+      let ys = years.filter((y) => [...colOf.keys()].some((b) => { const x = at.get(`${y}|${b}`); return x && c.docs[x.key] !== 'na'; }));
+      if (only) { const m = ys.filter((y) => yearMissing(c, y)); ys = m.length ? m : ys.slice(0, 1); }
+      return ys.length ? ys : [null];
+    };
+    const clientRows = (c) => {
+      const ys = yearRows(c), span = ys.length > 1 ? ` rowspan="${ys.length}"` : '';
+      return ys.map((y, i) => `<tr${i === 0 ? ' class="miss-first"' : ''}>${i === 0 ? `<td${span}>${esc(groupName(c))}</td><td${span}><b>${esc(name(c))}</b></td>${legal.map((x) => `<td${span}>${cell(c, x)}</td>`).join('')}` : ''}`
+        + `<td class="miss-year"><b>${y === null ? '—' : y}</b></td>${[...colOf.keys()].map((b) => { const x = y === null ? null : at.get(`${y}|${b}`); return `<td>${x ? cell(c, x) : '<span class="muted">—</span>'}</td>`; }).join('')}`
+        + `${cols.length ? `<td>${y === null ? '—' : (yearMissing(c, y) ? `<span class="tag red">${yearMissing(c, y)}</span>` : '0')}</td>` : ''}${i === 0 ? `<td${span}><b>${c.missing}</b></td>` : ''}</tr>`).join('');
+    };
+    $('missTbl').innerHTML = !rows.length || !d.docs.length ? '' : `<thead><tr><th>${esc(t('central_account'))}</th><th>${esc(t('taxpayer_name'))}</th>${legal.map((x) => `<th>${esc(x.label)}</th>`).join('')}<th class="miss-year">${esc(t('miss_years'))}</th>${cols.map((l) => `<th>${esc(l)}</th>`).join('')}${cols.length ? `<th>${esc(t('miss_year_count'))}</th>` : ''}<th>${esc(t('miss_total'))}</th></tr></thead><tbody>${rows.map(clientRows).join('')}</tbody>`;
     $('missTbl').querySelectorAll('[data-exempt]').forEach((b) => (b.onclick = async () => {
       const exempt = b.dataset.exempt === '1';
       if (exempt && !(await UI.confirmBox(t('miss_exempt_confirm'), false))) return;
