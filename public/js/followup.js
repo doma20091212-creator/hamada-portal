@@ -122,6 +122,7 @@
   function missing(list, allowed) {
     prepare(list, allowed);
     Kit.fillGroups($('missGroup'));
+    Kit.linkGroup('missGroup', 'missName');
     options($('missShow'), [['', t('all')], ['missing', t('miss_only')]]);
     if (!missBound) {
       missBound = true;
@@ -187,6 +188,7 @@
   function expiry(list, allowed) {
     prepare(list, allowed);
     Kit.fillGroups($('expGroup'));
+    Kit.linkGroup('expGroup', 'expName');
     options($('expState'), [['', t('all')], ['soon', t('exp_soon')], ['expired', t('exp_expired')]]);
     const keep = Number($('expClient').value);
     $('expClient').innerHTML = clientOptions(keep);

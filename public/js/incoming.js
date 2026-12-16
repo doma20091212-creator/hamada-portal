@@ -21,10 +21,29 @@
   }
 
   /* ------------------------------ shared pickers ----------------------------- */
-  function fillNames() {
-    const names = new Set(clients.map(label));
+  const groupOf = (c) => (c.group_id ? String(c.group_id) : 'none');
+  // group: الحساب المركزي المختار، علشان قايمة الأسماء تعرض ممولينه بس
+  function fillNames(group = '') {
+    const names = new Set(clients.filter((c) => !group || groupOf(c) === group).map(label));
     $('incNames').innerHTML = [...names].map((n) => `<option value="${esc(n)}"></option>`).join('');
   }
+  // اختيار الحساب المركزي: قايمة الأسماء بتتقصر على ممولينه، والاسم اللي مش تبعه بيتمسح، والتقرير بيتحدّث
+  function linkGroup(groupId, nameId) {
+    const g = $(groupId), n = $(nameId);
+    if (!g || !n || g.dataset.linked) return;
+    g.dataset.linked = '1'; n.dataset.group = groupId;
+    g.addEventListener('change', () => {
+      fillNames(g.value);
+      const c = n.value ? clientByName(n.value) : null;
+      if (n.value && g.value && (!c || groupOf(c) !== g.value)) n.value = '';
+      if (g.form) g.form.requestSubmit();
+    });
+  }
+  // القايمة واحدة لكل الصفحات: كل خانة اسم بتاخد ممولين الحساب المركزي بتاعها، والباقي بياخد الكل
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (el && el.getAttribute && el.getAttribute('list') === 'incNames') fillNames(el.dataset.group ? ($(el.dataset.group) || {}).value || '' : '');
+  });
 
   /* ---------------------------- numbers and staff ---------------------------- */
   let staff = [];
@@ -327,6 +346,7 @@
     await loadStaff();
     fillNames();
     fillGroups($('incGroup'));
+    linkGroup('incGroup', 'incQName');
     fillAccountants($('incAccountant'));
     const doc = $('incDoc').value;
     $('incDoc').innerHTML = [['', 'all'], ['yes', 'inc_doc_yes'], ['no', 'inc_doc_no']].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join('');
@@ -409,6 +429,7 @@
     await loadStaff();
     fillNames();
     fillGroups($('upGroup'));
+    linkGroup('upGroup', 'upName');
     fillAccountants($('upAccountant'));
     fillOptions($('upBy'), [['', t('all')], ['office', t('by_office')], ['client', t('by_client')], ...staffOptions()]);
     fillOptions($('upKind'), [['', t('all')], ...Object.keys(KIND_TAG).map((k) => [k, t('kind_' + k)])]);
@@ -422,7 +443,7 @@
     loadUploads();
   }
 
-  window.RegisterKit = { use: (list) => { clients = list; fillNames(); }, fillGroups, label, day, today, uniformFiles, uniformName };
+  window.RegisterKit = { use: (list) => { clients = list; fillNames(); }, fillGroups, linkGroup, label, day, today, uniformFiles, uniformName };
   window.Incoming = { show };
   window.Uploads = { show: showUploads };
 })();
