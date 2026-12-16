@@ -108,7 +108,7 @@
         + `<td class="miss-year"><b>${y === null ? '—' : y}</b></td>${[...colOf.keys()].map((b) => { const x = y === null ? null : at.get(`${y}|${b}`); return `<td>${x ? cell(c, x) : '<span class="muted">—</span>'}</td>`; }).join('')}`
         + `${cols.length ? `<td>${y === null ? '—' : (yearMissing(c, y) ? `<span class="tag red">${yearMissing(c, y)}</span>` : '0')}</td>` : ''}${i === 0 ? `<td${span}><b>${c.missing}</b></td>` : ''}</tr>`).join('');
     };
-    $('missTbl').innerHTML = !rows.length || !d.docs.length ? '' : `<thead><tr><th>${esc(t('central_account'))}</th><th>${esc(t('taxpayer_name'))}</th>${legal.map((x) => `<th>${esc(x.label)}</th>`).join('')}<th class="miss-year">${esc(t('miss_years'))}</th>${cols.map((l) => `<th>${esc(l)}</th>`).join('')}${cols.length ? `<th>${esc(t('miss_year_count'))}</th>` : ''}<th>${esc(t('miss_total'))}</th></tr></thead><tbody>${rows.map(clientRows).join('')}</tbody>`;
+    $('missTbl').innerHTML = !rows.length || !d.docs.length ? '' : `<thead><tr><th class="miss-grp">${esc(t('central_account'))}</th><th class="miss-name">${esc(t('taxpayer_name'))}</th>${legal.map((x) => `<th>${esc(x.label)}</th>`).join('')}<th class="miss-year">${esc(t('miss_years'))}</th>${cols.map((l) => `<th>${esc(l)}</th>`).join('')}${cols.length ? `<th>${esc(t('miss_year_count'))}</th>` : ''}<th>${esc(t('miss_total'))}</th></tr></thead>${rows.map((c) => `<tbody class="miss-client">${clientRows(c)}</tbody>`).join('')}`;
     $('missTbl').querySelectorAll('[data-exempt]').forEach((b) => (b.onclick = async () => {
       const exempt = b.dataset.exempt === '1';
       if (exempt && !(await UI.confirmBox(t('miss_exempt_confirm'), false))) return;
