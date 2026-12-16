@@ -77,7 +77,7 @@
     render();
   }
 
-  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), uploads: t('uploads_report'), work: t('work_report'), today: t('today_page'), missing: t('missing_report'), expiry: t('expiry_dates'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
+  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), uploads: t('uploads_report'), work: t('work_report'), perf: t('perf_report'), today: t('today_page'), missing: t('missing_report'), expiry: t('expiry_dates'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
 
   function render() {
     document.getElementById('pageTitle').textContent = TAB_TITLE();
@@ -89,6 +89,7 @@
     if (S.tab === 'incoming') window.Incoming.show(S.clients, { upload: has('upload_files'), folders: has('manage_folders') });
     if (S.tab === 'uploads') window.Uploads.show(S.clients);
     if (S.tab === 'work') window.WorkReport.show();
+    if (S.tab === 'perf') window.PerfReport.show();
     if (S.tab === 'today') window.Followup.today(S.clients);
     if (S.tab === 'missing') window.Followup.missing(S.clients, has('upload_files'));
     if (S.tab === 'expiry') window.Followup.expiry(S.clients, has('upload_files'));
@@ -107,6 +108,7 @@
       S.profile = await UI.api('/admin/profile');
       const owner = !!S.profile.is_owner;
       const adminsNav = document.getElementById('adminsNav'); if (adminsNav) adminsNav.hidden = !owner;
+      const perfNav = document.getElementById('perfNav'); if (perfNav) perfNav.hidden = !owner;
       const incomingNav = document.getElementById('incomingNav'); if (incomingNav) incomingNav.hidden = !owner && !S.profile.permissions.includes('view_files');
       const uploadsNav = document.getElementById('uploadsNav'); if (uploadsNav) uploadsNav.hidden = !owner && !S.profile.permissions.includes('view_files');
       for (const id of ['todayNav', 'missingNav', 'expiryNav']) document.getElementById(id).hidden = !has('view_files');
