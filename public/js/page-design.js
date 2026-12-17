@@ -32,7 +32,7 @@
   const esc = (s) => window.UI.esc(s);
   const REG = () => window.Layout.REGISTRY;
   // Preview heights (px) for blocks with automatic height.
-  const NATURAL = { hero: 120, reports: 300, files: 260, send: 260, chat: 160, stats: 70 };
+  const NATURAL = { hero: 230, reports: 300, files: 260, send: 260, chat: 160, stats: 70 };
   const SCALE = 0.5;
 
   const S = { page: 'client', data: null, edit: null, sel: null };

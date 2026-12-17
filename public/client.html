@@ -31,10 +31,10 @@
 
   <header class="cli-top">
     <div class="cli-brand">
-      <img src="/assets/logo.png" alt="" class="cli-logo">
+      <img src="/assets/logo-white.png" alt="" class="cli-logo">
       <div>
-        <div class="cli-name" id="brandName">Hamada Ahmed Ali for Accounting</div>
-        <div class="cli-tag" id="brandTag"></div>
+        <div class="cli-name" id="brandName">Hamada Ahmed Ali</div>
+        <div class="cli-tag" data-i18n="office_panel_tagline">Accounting, Auditing and Taxation</div>
       </div>
     </div>
     <div class="cli-actions">
@@ -43,25 +43,32 @@
         <span class="cs-text"><small data-i18n="switch_company">Switch company</small><b id="csName"></b></span>
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M7 10l5 5 5-5H7Z"/></svg>
       </button>
-      <button class="btn ghost sm" id="langBtn"><span id="langBtnText">العربية</span></button>
-      <button class="btn ghost sm" id="pwBtn" data-i18n="change_password">Change password</button>
-      <button class="btn ghost sm" id="logoutBtn" data-i18n="logout">Log out</button>
+      <button class="lang-pill" id="langBtn" type="button" aria-label="Language"><span class="lp-ar">ع</span><span class="lp-en">EN</span><span id="langBtnText" hidden></span></button>
+      <div class="user-menu">
+        <button class="user-btn" id="userBtn" type="button" aria-haspopup="true" aria-expanded="false"><span class="ub-name" id="topName"></span><span class="ub-av" id="topAv"></span></button>
+        <div class="user-drop" id="userDrop" hidden>
+          <button type="button" id="pwBtn"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M14 3a7 7 0 0 1 0 14c-1.3 0-2.6-.4-3.6-1.1L7 19.3V22H4v-3h2.7l3.4-3.4A7 7 0 0 1 14 3Zm1.5 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg><span data-i18n="change_password">Change password</span></button>
+          <button type="button" id="logoutBtn" class="out"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M10 3h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-9v-2h9V5h-9V3Zm-.6 5.4L8 7l-5 5 5 5 1.4-1.4L6.8 13H15v-2H6.8l2.6-2.6Z"/></svg><span data-i18n="logout">Log out</span></button>
+        </div>
+      </div>
     </div>
   </header>
 
   <main class="cli-main">
-    <section class="cli-hero card">
-      <div class="cli-hero-text">
-        <span class="cli-eyebrow" data-i18n="office_panel_tagline">Accounting, Auditing and Taxation</span>
-        <h1><span data-i18n="welcome">Welcome</span>, <span id="meName">—</span></h1>
-        <p class="pf-viewing muted" id="pfViewing" hidden></p>
-        <p class="muted" data-i18n="cli_hint">Your private folder — only you and the office can see these files.</p>
+    <section class="cli-head-block">
+      <div class="cli-hero card">
+        <div class="cli-hero-text">
+          <h1><span data-i18n="welcome">Welcome</span>, <span id="meName">—</span></h1>
+          <p class="pf-viewing muted" id="pfViewing" hidden></p>
+          <p class="muted" data-i18n="cli_hint">Your private folder — only you and the office can see these files.</p>
+        </div>
+        <button class="btn-send" id="openSend" type="button"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 3 6.5 8.5 7.9 9.9 11 6.8V16h2V6.8l3.1 3.1 1.4-1.4L12 3ZM5 18v3h14v-3h-2v1H7v-1H5Z"/></svg><span data-i18n="send_title">Send documents to the office</span><span class="send-badge" id="sendBadge" hidden></span></button>
       </div>
-      <div class="cli-stats">
-        <div class="chipbox"><b id="stCount">0</b><span data-i18n="documents">documents</span></div>
-        <div class="chipbox"><b id="stComplete">—</b><span data-i18n="file_complete">File completeness</span></div>
-        <div class="chipbox" id="stNeededBox"><b id="stNeeded">—</b><span data-i18n="kpi_needed">Documents needed</span></div>
-        <div class="chipbox" id="stExpBox"><b id="stExpiring">—</b><span data-i18n="kpi_expiring">Expiring soon</span></div>
+      <div class="cli-kpis">
+        <div class="kpi"><div class="kpi-ic"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V7h3.5L13 3.5ZM7 12h10v1.6H7V12Zm0 3.4h10V17H7v-1.6Z"/></svg></div><div><b id="stCount">0</b><span data-i18n="documents">documents</span></div></div>
+        <div class="kpi g"><div class="kpi-ic"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg></div><div><b id="stComplete">—</b><span data-i18n="file_complete">File completeness</span></div></div>
+        <button class="kpi r" id="kpiNeeded" type="button"><div class="kpi-ic"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2 1 21h22L12 2Zm1 15h-2v-2h2v2Zm0-4h-2V9h2v4Z"/></svg></div><div><b id="stNeeded">—</b><span data-i18n="kpi_needed">Documents needed</span></div><span class="kpi-go" data-i18n="view">View</span></button>
+        <button class="kpi y" id="kpiExp" type="button"><div class="kpi-ic"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 11h-5v-2h3V6h2v7Z"/></svg></div><div><b id="stExpiring">—</b><span data-i18n="kpi_expiring">Expiring soon</span></div><span class="kpi-go" data-i18n="view">View</span></button>
       </div>
     </section>
 
@@ -72,17 +79,15 @@
           <div class="rep-ring" id="repRing" style="--p:0"><b id="repPct">—</b></div>
           <div><div class="rep-lab" data-i18n="file_complete">File completeness</div><div class="muted" id="repMeterSub"></div></div>
         </div>
-        <div class="rep-block">
-          <h3><span data-i18n="rep_exp_title">Expiry dates</span></h3>
-          <ul class="rep-list" id="repExp"><li class="muted">…</li></ul>
+        <div class="rep-tabs" role="tablist">
+          <button type="button" class="on" data-rtab="need" role="tab"><span data-i18n="rep_tab_needed">Missing</span><i id="repNeedCount"></i></button>
+          <button type="button" data-rtab="exp" role="tab"><span data-i18n="rep_exp_title">Expiry dates</span><i id="repExpCount"></i></button>
         </div>
-        <div class="rep-block">
-          <h3><span data-i18n="needed_title">Needed from you</span><span class="rep-count" id="repNeedCount"></span></h3>
-          <ul class="rep-list" id="repNeed"><li class="muted">…</li></ul>
-        </div>
+        <ul class="rep-list" id="repNeed"><li class="muted">…</li></ul>
+        <ul class="rep-list" id="repExp" hidden><li class="muted">…</li></ul>
         <div class="rep-actions">
-          <button class="btn primary" id="repOpen" type="button" disabled><span data-i18n="rep_full_report">Full report</span></button>
-          <button class="btn ghost" id="repPrint" type="button" disabled><span data-i18n="rep_print_report">Print / PDF</span></button>
+          <button class="btn primary" id="repOpen" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V7h3.5L13 3.5Z"/></svg><span data-i18n="rep_full_report">Full report</span></button>
+          <button class="btn ghost" id="repPrint" type="button" disabled><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7 3h10v4H7V3Zm-3 5h16a2 2 0 0 1 2 2v6h-4v4H6v-4H2v-6a2 2 0 0 1 2-2Zm4 8v2h8v-4H8v2Z"/></svg><span data-i18n="rep_print_report">Print / PDF</span></button>
         </div>
         <p class="muted rep-note" id="repArNote" data-i18n="report_ar_note">Reports are issued in Arabic.</p>
       </aside>
@@ -90,40 +95,43 @@
       <section class="card sec cli-files">
         <div class="sec-head">
           <h2 data-i18n="my_files">My files</h2>
-          <div class="sec-tools">
-            <div class="search small"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg><input id="mySearch" class="input plain" data-i18n-ph="search_my_files" placeholder="Search all your files and folders…" autocomplete="off"></div>
-          </div>
+          <div class="search small"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg><input id="mySearch" class="input plain" data-i18n-ph="search_my_files" placeholder="Search all your files and folders…" autocomplete="off"></div>
         </div>
-        <div class="folder-chips" id="myFolderChips"></div><div class="selection-inline" id="clientSelectAllWrap"><label><input type="checkbox" id="selectAllClientItems"> <span data-i18n="select_all">Select all</span></label></div>
-        <div id="clientSelectionBar" class="selection-bar" hidden></div><div id="myFiles" class="filelist"></div>
+        <nav class="crumbs" id="myCrumbs"></nav>
+        <div id="clientSelectionBar" class="selection-bar" hidden></div>
+        <div class="fold-grid" id="myFolders"></div>
+        <div class="files-sub" id="myFilesHead" hidden><h3 id="myFilesTitle"></h3><label class="sel-all"><input type="checkbox" id="selectAllClientItems"> <span data-i18n="select_all">Select all</span></label></div>
+        <div id="myFiles" class="filelist"></div>
         <div class="empty" id="myEmpty" hidden></div>
       </section>
-
-      <aside class="card sec cli-send">
-        <div class="sec-head"><h2 data-i18n="send_title">Send documents to the office</h2></div>
-        <div class="dropzone" id="sendDrop" tabindex="0">
-          <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 3 6.5 8.5 7.9 9.9 11 6.8V16h2V6.8l3.1 3.1 1.4-1.4L12 3ZM5 18v3h14v-3h-2v1H7v-1H5Z"/></svg>
-          <p class="dz-big" data-i18n="drop_here">Drop files here or click to browse</p>
-          <p class="muted" data-i18n="drop_hint">PDF, scans, Excel, Word, images, archives — up to 25 MB each</p>
-          <input type="file" id="sendInput" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.txt,.rtf,.odt,.ods,.ppt,.pptx,.zip,.rar,.7z,.jpg,.jpeg,.png,.webp,.gif,.heic,.tif,.tiff">
-        </div>
-        <ul class="pendlist" id="pendList"></ul>
-        <label class="field">
-          <span data-i18n="note">Note for the accountant (optional)</span>
-          <textarea class="input" id="sendNote" rows="3" maxlength="500" data-i18n-ph="note_ph" placeholder="e.g. September invoices, please file them under Tax 2026"></textarea>
-        </label>
-        <button class="btn primary block" id="sendBtn" disabled><span data-i18n="send_to_office">Send to the office</span></button>
-
-        <div class="sec-sub"><h3 data-i18n="sent_title">Sent items</h3><ul class="sentlist" id="sentList"></ul></div>
-      </aside>
     </div>
-
-    <section class="card sec cli-chat">
-      <div class="sec-head"><div><h2 data-i18n="daily_chat">Daily chat</h2><p class="muted" data-i18n="chat_resets">This chat automatically starts fresh each day.</p></div></div>
-      <div id="chatList" style="max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:12px"></div>
-      <div style="display:flex;gap:8px"><input class="input" id="chatInput" maxlength="1000" data-i18n-ph="write_message" placeholder="Write a message…"><button class="btn primary" id="chatSend" data-i18n="send">Send</button></div>
-    </section>
   </main>
+
+  <div class="send-wrap" id="sendWrap" hidden>
+    <aside class="card sec cli-send" role="dialog" aria-modal="true">
+      <div class="sec-head"><h2 data-i18n="send_title">Send documents to the office</h2><button class="iconbtn" id="closeSend" type="button" aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="m12 10.6 5.3-5.3 1.4 1.4-5.3 5.3 5.3 5.3-1.4 1.4-5.3-5.3-5.3 5.3-1.4-1.4 5.3-5.3-5.3-5.3 1.4-1.4 5.3 5.3Z"/></svg></button></div>
+      <div class="dropzone" id="sendDrop" tabindex="0">
+        <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 3 6.5 8.5 7.9 9.9 11 6.8V16h2V6.8l3.1 3.1 1.4-1.4L12 3ZM5 18v3h14v-3h-2v1H7v-1H5Z"/></svg>
+        <p class="dz-big" data-i18n="drop_here">Drop files here or click to browse</p>
+        <p class="muted" data-i18n="drop_hint">PDF, scans, Excel, Word, images, archives — up to 25 MB each</p>
+        <input type="file" id="sendInput" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.txt,.rtf,.odt,.ods,.ppt,.pptx,.zip,.rar,.7z,.jpg,.jpeg,.png,.webp,.gif,.heic,.tif,.tiff">
+      </div>
+      <ul class="pendlist" id="pendList"></ul>
+      <label class="field">
+        <span data-i18n="note">Note for the accountant (optional)</span>
+        <textarea class="input" id="sendNote" rows="3" maxlength="500" data-i18n-ph="note_ph" placeholder="e.g. September invoices, please file them under Tax 2026"></textarea>
+      </label>
+      <button class="btn primary block" id="sendBtn" disabled><span data-i18n="send_to_office">Send to the office</span></button>
+      <div class="sec-sub"><h3 data-i18n="sent_title">Sent items</h3><ul class="sentlist" id="sentList"></ul></div>
+    </aside>
+  </div>
+
+  <button class="chat-fab" id="chatFab" type="button"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2Z"/></svg><span data-i18n="chat_with_office">Chat with the office</span><i id="chatBadge" hidden></i></button>
+  <section class="card sec cli-chat" id="chatPanel" hidden>
+    <div class="sec-head"><div><h2 data-i18n="daily_chat">Daily chat</h2><p class="muted" data-i18n="chat_resets">This chat automatically starts fresh each day.</p></div><button class="iconbtn" id="chatClose" type="button" aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="m12 10.6 5.3-5.3 1.4 1.4-5.3 5.3 5.3 5.3-1.4 1.4-5.3-5.3-5.3 5.3-1.4-1.4 5.3-5.3-5.3-5.3 1.4-1.4 5.3 5.3Z"/></svg></button></div>
+    <div id="chatList" class="chat-list"></div>
+    <div class="chat-form"><input class="input" id="chatInput" maxlength="1000" data-i18n-ph="write_message" placeholder="Write a message…"><button class="btn primary" id="chatSend" data-i18n="send">Send</button></div>
+  </section>
 
   <div id="myReportPrint" class="cli-print" aria-hidden="true"></div>
   <div class="toasts" id="toasts"></div>

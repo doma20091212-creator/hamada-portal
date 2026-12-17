@@ -8,11 +8,10 @@
     client: {
       root: '.cli-main',
       blocks: [
-        { id: 'hero', sel: '.cli-hero', title: '.cli-eyebrow', sub: '.cli-hero-text > p[data-i18n="cli_hint"]', name_en: 'Welcome banner & numbers', name_ar: 'الترحيب والأرقام', span: 12 },
+        { id: 'hero', sel: '.cli-head-block', sub: '.cli-hero-text > p[data-i18n="cli_hint"]', name_en: 'Welcome banner & numbers', name_ar: 'الترحيب والأرقام', span: 12 },
         { id: 'reports', sel: '#myReports', title: '.sec-head h2', sub: '.sec-head p', name_en: 'My reports', name_ar: 'تقاريري', span: 3 },
-        { id: 'files', sel: '.cli-files', title: '.sec-head h2', name_en: 'My files', name_ar: 'ملفاتي', span: 6 },
-        { id: 'send', sel: '.cli-send', title: '.sec-head h2', name_en: 'Send documents', name_ar: 'إرسال مستندات', span: 3 },
-        { id: 'chat', sel: '.cli-chat', title: '.sec-head h2', sub: '.sec-head p', name_en: 'Daily chat', name_ar: 'المحادثة اليومية', span: 12 },
+        { id: 'files', sel: '.cli-files', title: '.sec-head h2', name_en: 'My files', name_ar: 'ملفاتي', span: 9 },
+        // «إرسال المستندات» بقت نافذة بزرار في البانر، و«المحادثة» زرار عائم، فمبقوش بلوكات في الشبكة.
       ],
     },
     admin: {
