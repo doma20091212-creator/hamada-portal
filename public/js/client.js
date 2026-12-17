@@ -23,7 +23,7 @@
     if (window.APP.portfolio) setupCompanySwitch();
     await refresh();
     state.ready = true;
-    window.__onLangChange = () => { UI.loadBrand(); render(); renderSent(); renderPending(); labelCompanySwitch(); };
+    window.__onLangChange = () => { UI.loadBrand(); render(); renderSent(); renderPending(); labelCompanySwitch(); renderReport(); };
   }
 
   function setupCompanySwitch() {
@@ -49,7 +49,70 @@
       await loadChat();
       render(); renderSent();
     } catch (e) { UI.errToast(e); }
+    loadReport();
   }
+
+  /* ------------------------------ my reports ------------------------------ */
+  // نفس تقرير ملف الممول بتاع المكتب، والسيرفر بيرجّع بيانات العميل اللي داخل بس
+  let report = null;
+  const dmy = (iso) => (iso ? iso.split('-').reverse().join('/') : '—');
+  async function loadReport() {
+    try { report = await UI.api('/me/report', { csrf: false }); } catch (e) { report = null; return; }
+    renderReport();
+  }
+  function renderReport() {
+    if (!report) return;
+    const c = report.clients[0], x = c.totals, soonDays = report.alert_days || 30;
+    const exps = report.expiries || [];
+    const expiring = exps.filter((e) => e.days_left <= soonDays).length;
+    document.getElementById('stComplete').textContent = x.complete + '%';
+    document.getElementById('stNeeded').textContent = x.needed;
+    document.getElementById('stExpiring').textContent = expiring;
+    document.getElementById('stNeededBox').classList.toggle('warn', x.needed > 0);
+    document.getElementById('stExpBox').classList.toggle('warn', expiring > 0);
+    document.getElementById('repRing').style.setProperty('--p', x.complete);
+    document.getElementById('repPct').textContent = x.complete + '%';
+    document.getElementById('repMeterSub').textContent = `${x.legal_have} / ${x.legal_total} ${t('rep_legal')}`;
+
+    const expEl = document.getElementById('repExp');
+    expEl.innerHTML = exps.length ? exps.map((e) => {
+      const st = e.days_left < 0 ? ['no', t('rep_exp_expired')] : e.days_left <= soonDays ? ['soon', t('rep_exp_soon')] : ['ok', t('rep_exp_valid')];
+      const left = e.days_left >= 0 && e.days_left <= soonDays ? ` · ${e.days_left} ${esc(t('rep_days_left'))}` : '';
+      return `<li><span class="rep-dot ${st[0]}"></span><div class="rep-main"><b>${esc(e.doc_name)}</b><small>${dmy(e.expires_on)}${left}</small></div><span class="fr-st ${st[0]}">${esc(st[1])}</span></li>`;
+    }).join('') : `<li class="rep-empty">${esc(t('rep_exp_none'))}</li>`;
+
+    const LIMIT = 8;
+    const need = c.needed || [];
+    document.getElementById('repNeedCount').textContent = need.length ? need.length : '';
+    const needEl = document.getElementById('repNeed');
+    needEl.innerHTML = need.length
+      ? need.slice(0, LIMIT).map((r) => `<li><span class="rep-dot no"></span><div class="rep-main"><b>${esc(r.label)}</b>${r.year ? `<small>${r.year}</small>` : ''}</div></li>`).join('')
+        + (need.length > LIMIT ? `<li class="rep-more"><button type="button" class="linkbtn" id="repMore">+${need.length - LIMIT} ${esc(t('needed_more'))}</button></li>` : '')
+      : `<li class="rep-empty good">✓ ${esc(t('needed_none'))}</li>`;
+    const more = document.getElementById('repMore'); if (more) more.onclick = openReport;
+    document.getElementById('repOpen').disabled = false;
+    document.getElementById('repPrint').disabled = false;
+    document.getElementById('repArNote').hidden = window.I18N.lang === 'ar';
+  }
+  function reportHtml() { return window.FileReport.documentHtml(report, true); }
+  function openReport() {
+    if (!report) return;
+    UI.openModal(`<div class="modal-head"><div><h2>${esc(t('rep_full_report'))}</h2></div>
+        <div style="display:flex;gap:8px"><button class="btn ghost sm" id="repModalPrint">${esc(t('rep_print_report'))}</button><button class="iconbtn" id="repModalClose">${UI.icon('x')}</button></div></div>
+      <div class="cli-report-doc">${reportHtml()}</div>`, { wide: true });
+    document.getElementById('repModalClose').onclick = () => UI.closeModal();
+    document.getElementById('repModalPrint').onclick = printReport;
+  }
+  function printReport() {
+    if (!report) return;
+    const box = document.getElementById('myReportPrint');
+    box.innerHTML = reportHtml();
+    document.body.classList.add('print-report');
+    window.print();
+  }
+  window.addEventListener('afterprint', () => document.body.classList.remove('print-report'));
+  document.getElementById('repOpen').onclick = openReport;
+  document.getElementById('repPrint').onclick = printReport;
 
 
   function orderFolders(list) {

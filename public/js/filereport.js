@@ -1,6 +1,6 @@
 /* تقرير ملف الممول: بيتبعت للعميل. ممول واحد أو حساب مركزي بكل شركاته، رسمي أو غير رسمي */
 (function () {
-  const t = window.__t, UI = window.UI, Kit = window.RegisterKit;
+  const t = window.__t, UI = window.UI, Kit = window.RegisterKit || {};
   const esc = UI.esc;
   const $ = (id) => document.getElementById(id);
   const SOON_DAYS = 30;
@@ -141,5 +141,5 @@
     tab.insertAdjacentHTML('beforeend', `<div class="fr-foot rp-foot"><span>صادر من بوابة مكتب حمادة أحمد علي — هذا التقرير سري</span><span>تاريخ الإصدار: ${day(today)}</span></div>`);
   });
 
-  window.FileReport = { show, letterhead };
+  window.FileReport = { show, letterhead, documentHtml };
 })();

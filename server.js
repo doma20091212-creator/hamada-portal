@@ -2141,12 +2141,13 @@ const FR_MAX_CLIENTS = 60, FR_RECENT = 15, FR_YEARS = 4;
 // اسم المستند في «تواريخ الانتهاء» بيتكتب بأشكال مختلفة (عقد الإيجار / عقود الإيجار)، فبنقارن بأول حروف آخر كلمة
 const docRoot = (s) => { const w = foldText(s).split(' ').filter(Boolean); return (w[w.length - 1] || '').replace(/^ال/, '').slice(0, 4); };
 
-async function clientFileReport(c, layout, from, to) {
+// canSee (اختياري): لما العميل نفسه بيشوف تقريره، بنحسب بس الملفات اللي مسموح له يشوفها
+async function clientFileReport(c, layout, from, to, canSee = null) {
   const folders = await db.all(`SELECT id, parent_id, name, staff_only FROM folders WHERE client_id=$1`, [c.id]);
   const byId = new Map(folders.map((f) => [f.id, f]));
   const hidden = (id) => { for (let f = byId.get(id); f; f = byId.get(f.parent_id)) if (f.staff_only) return true; return false; };
   const files = (await db.all(`SELECT id, name, folder_id, to_char(created_at AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD') AS day FROM files WHERE client_id=$1 AND inbox=0 ORDER BY created_at DESC, id DESC`, [c.id]))
-    .filter((f) => f.folder_id && byId.has(f.folder_id) && !hidden(f.folder_id));
+    .filter((f) => f.folder_id && byId.has(f.folder_id) && !hidden(f.folder_id) && (!canSee || canSee(f.folder_id)));
   const inPeriod = (d) => d >= from && d <= to;
   const children = new Map();
   for (const f of folders) { const k = f.parent_id || 0; if (!children.has(k)) children.set(k, []); children.get(k).push(f); }
@@ -2236,6 +2237,20 @@ app.get('/api/admin/file-report', requireAdmin, async (req, res) => {
   for (const c of clients) out.push(await clientFileReport(c, layout, from, to));
   await audit(req, 'file_report_viewed', 'client', clientId > 0 ? clientId : null, { clients: out.length, from, to });
   res.json({ from, to, today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date()), group: clientId > 0 ? null : (clients[0].group_name || ''), clients: out });
+});
+
+// تقارير العميل في صفحته: نفس تقرير ملف الممول، لكن لحسابه هو بس (req.user من الجلسة، مفيش أي id من الطلب)
+app.get('/api/me/report', requireClient, async (req, res) => {
+  const me = req.user;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+  const [y, m] = today.split('-').map(Number);
+  const start = new Date(Date.UTC(y, m - 12, 1)).toISOString().slice(0, 10);   // آخر ١٢ شهر
+  const c = await db.get(`SELECT c.id, c.name, c.name_ar, g.name AS group_name FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE c.id=$1 AND c.role='client'`, [me.id]);
+  if (!c) return res.status(404).json({ error: 'not_found' });
+  const report = await clientFileReport(c, await folderLayout(), start, today, await clientFolderFilter(me.id));
+  const expiries = await db.all(`SELECT doc_name, to_char(expires_on,'YYYY-MM-DD') AS expires_on, (expires_on - ${CAIRO_TODAY})::int AS days_left
+    FROM client_expiries WHERE client_id=$1 ORDER BY expires_on, id`, [me.id]);
+  res.json({ from: start, to: today, today, group: null, clients: [report], expiries, alert_days: EXPIRY_ALERT_DAYS });
 });
 
 /* -------------------------------- expiry dates -------------------------------- */
