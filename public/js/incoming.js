@@ -42,7 +42,7 @@
   // القايمة واحدة لكل الصفحات: كل خانة اسم بتاخد ممولين الحساب المركزي بتاعها، والباقي بياخد الكل
   document.addEventListener('focusin', (e) => {
     const el = e.target;
-    if (el && el.getAttribute && el.getAttribute('list') === 'incNames') fillNames(el.dataset.group ? ($(el.dataset.group) || {}).value || '' : '');
+    if (el && el.getAttribute && (el.getAttribute('list') || el.dataset.list) === 'incNames') fillNames(el.dataset.group ? ($(el.dataset.group) || {}).value || '' : '');
   });
 
   /* ---------------------------- numbers and staff ---------------------------- */

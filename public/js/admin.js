@@ -77,7 +77,7 @@
     render();
   }
 
-  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), uploads: t('uploads_report'), work: t('work_report'), perf: t('perf_report'), today: t('today_page'), missing: t('missing_report'), expiry: t('expiry_dates'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
+  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), uploads: t('uploads_report'), work: t('work_report'), perf: t('perf_report'), today: t('today_page'), missing: t('missing_report'), filereport: t('file_report'), expiry: t('expiry_dates'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
 
   function render() {
     document.getElementById('pageTitle').textContent = TAB_TITLE();
@@ -92,6 +92,7 @@
     if (S.tab === 'perf') window.PerfReport.show();
     if (S.tab === 'today') window.Followup.today(S.clients);
     if (S.tab === 'missing') window.Followup.missing(S.clients, has('upload_files'));
+    if (S.tab === 'filereport') window.FileReport.show(S.clients);
     if (S.tab === 'expiry') window.Followup.expiry(S.clients, has('upload_files'));
     if (S.tab === 'admins') { loadAdmins().then(renderAdmins); }
     if (S.tab === 'settings') {
@@ -111,7 +112,7 @@
       const perfNav = document.getElementById('perfNav'); if (perfNav) perfNav.hidden = !owner;
       const incomingNav = document.getElementById('incomingNav'); if (incomingNav) incomingNav.hidden = !owner && !S.profile.permissions.includes('view_files');
       const uploadsNav = document.getElementById('uploadsNav'); if (uploadsNav) uploadsNav.hidden = !owner && !S.profile.permissions.includes('view_files');
-      for (const id of ['todayNav', 'missingNav', 'expiryNav']) document.getElementById(id).hidden = !has('view_files');
+      for (const id of ['todayNav', 'missingNav', 'expiryNav', 'filereportNav']) document.getElementById(id).hidden = !has('view_files');
       const messagesNav = document.getElementById('messagesNav'); if (messagesNav) messagesNav.hidden = !owner && !S.profile.permissions.includes('chat');
       const settingsNav = document.getElementById('settingsNav'); if (settingsNav) settingsNav.hidden = !owner && !S.profile.permissions.includes('settings') && !S.profile.permissions.includes('manage_groups');
       const canManageClients = owner || S.profile.permissions.includes('manage_clients');
@@ -119,6 +120,16 @@
     document.getElementById('folderTemplateBtn').hidden = !has('manage_folders');
     const seg = document.getElementById('clientViewSeg'); if (seg) seg.hidden = !canManageClients;
     } catch (e) { UI.errToast(e); }
+    navGroups();
+  }
+
+  // عنوان المجموعة بيختفي لو كل صفحاتها مقفولة على المستخدم ده
+  function navGroups() {
+    document.querySelectorAll('.side-nav .navgroup').forEach((g) => {
+      let n = g.nextElementSibling, any = false;
+      while (n && !n.classList.contains('navgroup')) { if (!n.hidden) any = true; n = n.nextElementSibling; }
+      g.hidden = !any;
+    });
   }
 
   function has(p) { return !!S.profile.is_owner || S.profile.permissions.includes(p); }

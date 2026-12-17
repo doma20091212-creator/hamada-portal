@@ -1481,8 +1481,11 @@ app.delete('/api/admin/client-groups/:id', requireAdmin, async (req,res)=>{
 const LAYOUT_KEY = 'folders.layout';
 const YEAR_KEY = 'folders.year';
 const leaf = (name, internal = false, items = []) => ({ name, internal, items: items.map((n) => leaf(n)) });
+// المستندات القانونية بالترتيب: التسجيل ← العقود ← الشركاء والمقر ← الاستيراد والتصدير
+const LEGAL_DOCS = ['السجل التجاري', 'البطاقة الضريبية', 'شهادة القيمة المضافة', 'عقد التأسيس', 'عقود التعديل', 'التوكيلات',
+  'بطاقات الشركاء', 'عقود الإيجار', 'البطاقة الاستيرادية', 'البطاقة التصديرية', 'شهادة التيسيرات'];
 const DEFAULT_LAYOUT = [
-  { ...leaf('1. المستندات القانونية', false, ['السجل التجاري', 'البطاقة الضريبية', 'عقد التأسيس', 'التوكيلات']), yearly: false },
+  { ...leaf('1. المستندات القانونية', false, LEGAL_DOCS), yearly: false },
   {
     name: '2. السنوات الضريبية', internal: false, yearly: true,
     items: [
@@ -1518,6 +1521,41 @@ const withRequired = (nodes, level = 0) => nodes.map((n) => ({
   required: level > 0 && (n.required === undefined ? DEFAULT_REQUIRED.has(foldText(n.name)) : !!n.required),
   items: withRequired(n.items || [], level + 1),
 }));
+
+// مرة واحدة: لو المكتب حافظ هيكل خاص بيه، المستندات القانونية الجديدة بتتضاف لقسمها في مكانها
+// (من غير ما تبقى إلزامية في تقرير النواقص). اللي اتحذف بعد كده مش بيرجع تاني.
+const LEGAL_ADDED_KEY = 'folders.legal_v2';
+async function addLegalDocs() {
+  try {
+    if (await db.get(`SELECT 1 FROM portal_settings WHERE key=$1`, [LEGAL_ADDED_KEY])) return;
+    const row = await db.get(`SELECT value FROM portal_settings WHERE key=$1`, [LAYOUT_KEY]);
+    if (row) {
+      const layout = JSON.parse(row.value);
+      const legal = layout.find((s) => !s.yearly && foldText(s.name) === foldText('المستندات القانونية'));
+      if (legal) {
+        const items = legal.items || [];
+        const have = new Set(items.map((n) => foldText(n.name)));
+        const out = [];
+        LEGAL_DOCS.forEach((name, i) => {
+          const at = items.findIndex((n) => foldText(n.name) === foldText(name));
+          if (at >= 0) return;
+          // يتحط بعد أقرب مستند قبله موجود في القايمة
+          let after = -1;
+          for (let j = i - 1; j >= 0 && after < 0; j--) after = items.findIndex((n) => foldText(n.name) === foldText(LEGAL_DOCS[j]));
+          out.push({ name, after });
+        });
+        for (const { name, after } of out.reverse()) {
+          if (have.has(foldText(name))) continue;
+          items.splice(after + 1, 0, { name, internal: false, required: false, items: [] });
+          have.add(foldText(name));
+        }
+        legal.items = items;
+        if (out.length) await db.run(`UPDATE portal_settings SET value=$1, updated_at=NOW() WHERE key=$2`, [JSON.stringify(layout), LAYOUT_KEY]);
+      }
+    }
+    await db.run(`INSERT INTO portal_settings(key,value) VALUES($1,'1') ON CONFLICT(key) DO NOTHING`, [LEGAL_ADDED_KEY]);
+  } catch (e) { console.error('[folders] legal documents:', e.message); }
+}
 
 async function folderLayout() {
   const row = await db.get(`SELECT value FROM portal_settings WHERE key=$1`, [LAYOUT_KEY]);
@@ -2096,6 +2134,110 @@ app.put('/api/admin/missing-docs/exempt', requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ------------------------------ client file report ----------------------------- */
+// تقرير بيتبعت للممول: حالة المستندات القانونية، موقف السنوات، تطور الملف، آخر المرفوع والمطلوب.
+// الفولدرات الداخلية (staff only) وكل اللي جواها مش بتظهر فيه خالص.
+const FR_MAX_CLIENTS = 60, FR_RECENT = 15, FR_YEARS = 4;
+// اسم المستند في «تواريخ الانتهاء» بيتكتب بأشكال مختلفة (عقد الإيجار / عقود الإيجار)، فبنقارن بأول حروف آخر كلمة
+const docRoot = (s) => { const w = foldText(s).split(' ').filter(Boolean); return (w[w.length - 1] || '').replace(/^ال/, '').slice(0, 4); };
+
+async function clientFileReport(c, layout, from, to) {
+  const folders = await db.all(`SELECT id, parent_id, name, staff_only FROM folders WHERE client_id=$1`, [c.id]);
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const hidden = (id) => { for (let f = byId.get(id); f; f = byId.get(f.parent_id)) if (f.staff_only) return true; return false; };
+  const files = (await db.all(`SELECT id, name, folder_id, to_char(created_at AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD') AS day FROM files WHERE client_id=$1 AND inbox=0 ORDER BY created_at DESC, id DESC`, [c.id]))
+    .filter((f) => f.folder_id && byId.has(f.folder_id) && !hidden(f.folder_id));
+  const inPeriod = (d) => d >= from && d <= to;
+  const children = new Map();
+  for (const f of folders) { const k = f.parent_id || 0; if (!children.has(k)) children.set(k, []); children.get(k).push(f); }
+  const filesIn = new Map();
+  for (const f of files) { if (!filesIn.has(f.folder_id)) filesIn.set(f.folder_id, []); filesIn.get(f.folder_id).push(f); }
+  const deep = (id) => [...(filesIn.get(id) || []), ...(children.get(id) || []).flatMap((x) => deep(x.id))];
+  const at = (path) => {
+    let level = [0], found = [];
+    for (const part of path) { found = level.flatMap((id) => children.get(id) || []).filter((f) => foldText(f.name) === foldText(part) && !f.staff_only); level = found.map((f) => f.id); }
+    return found.flatMap((f) => deep(f.id));
+  };
+  const exempt = new Set((await db.all(`SELECT doc_key FROM client_doc_exempt WHERE client_id=$1`, [c.id])).map((r) => r.doc_key));
+  const expiries = await db.all(`SELECT doc_name, to_char(expires_on,'YYYY-MM-DD') AS expires_on, (expires_on - ${CAIRO_TODAY})::int AS days_left FROM client_expiries WHERE client_id=$1 ORDER BY expires_on DESC`, [c.id]);
+  const keyOf = (path) => path.map(foldText).join('|');
+
+  // ١) المستندات القانونية (الأقسام الثابتة اللي مش داخلية)
+  const legal = [];
+  for (const section of layout.filter((x) => !x.yearly && !x.internal)) {
+    for (const item of section.items.filter((x) => !x.internal)) {
+      const path = [section.name, item.name], list = at(path), key = keyOf(path);
+      const exp = expiries.find((e) => docRoot(e.doc_name) && docRoot(e.doc_name) === docRoot(item.name));
+      legal.push({ label: item.name, count: list.length, fresh: list.filter((f) => inPeriod(f.day)).length, last: list[0] ? list[0].day : null,
+        required: !!item.required, exempt: exempt.has(key), expires_on: exp ? exp.expires_on : null, days_left: exp ? exp.days_left : null });
+    }
+  }
+  // ٢) السنوات الضريبية: من أقدم فولدر سنة (آخر 4 سنين بالكتير) لحد السنة الحالية
+  const current = cairoYear();
+  const yearlySecs = layout.filter((x) => x.yearly && !x.internal);
+  let first = current;
+  for (const sec of yearlySecs) {
+    const home = (children.get(0) || []).filter((f) => foldText(f.name) === foldText(sec.name));
+    for (const h of home) for (const y of children.get(h.id) || []) { const v = Number(foldText(y.name)); if (v >= 2000 && v < first) first = v; }
+  }
+  const years = [];
+  for (let y = Math.max(first, current - FR_YEARS + 1); y <= current; y++) years.push(y);
+  const yearRows = [];
+  for (const sec of yearlySecs) for (const item of sec.items.filter((x) => !x.internal)) {
+    yearRows.push({ label: item.name, required: !!item.required, cells: years.map((y) => {
+      const path = [sec.name, String(y), item.name];
+      return { n: at(path).length, exempt: exempt.has(keyOf(path)) };
+    }) });
+  }
+  // ٣) المطلوب: الإلزامي الناقص (القانوني + السنين اللي فاتت بس، مش السنة الحالية)
+  const needed = [];
+  let reqTotal = 0, reqDone = 0;
+  for (const d of legal) if (d.required) { reqTotal++; if (d.count || d.exempt) reqDone++; else needed.push({ label: d.label, year: null }); }
+  yearRows.forEach((r) => r.required && r.cells.forEach((cell, i) => {
+    if (years[i] >= current) return;
+    reqTotal++; if (cell.n || cell.exempt) reqDone++; else needed.push({ label: r.label, year: years[i] });
+  }));
+  // ٤) تطور الملف شهر بشهر في الفترة
+  const months = [];
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7) && months.length < 24;) {
+    months.push({ month: m, n: files.filter((f) => f.day.startsWith(m) && inPeriod(f.day)).length });
+    const [y, mm] = m.split('-').map(Number); m = mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, '0')}`;
+  }
+  const pathOf = (id) => { const out = []; for (let f = byId.get(id); f; f = byId.get(f.parent_id)) out.unshift(f.name); return out.join(' / '); };
+  const fresh = files.filter((f) => inPeriod(f.day));
+  return {
+    id: c.id, name: c.name, name_ar: c.name_ar, group_name: c.group_name,
+    totals: { files: files.length, fresh: fresh.length, legal_have: legal.filter((d) => d.count).length, legal_total: legal.length,
+      needed: needed.length, expiring: legal.filter((d) => d.days_left !== null && d.days_left <= EXPIRY_ALERT_DAYS).length,
+      complete: reqTotal ? Math.round(reqDone / reqTotal * 100) : 100 },
+    legal, years, year_rows: yearRows, needed, months,
+    recent: fresh.slice(0, FR_RECENT).map((f) => ({ day: f.day, name: f.name, folder: pathOf(f.folder_id) })), more: Math.max(0, fresh.length - FR_RECENT),
+  };
+}
+
+app.get('/api/admin/file-report', requireAdmin, async (req, res) => {
+  if (!(await requirePermission(req, res, 'view_files'))) return res.status(403).json({ error: 'permission_denied' });
+  const from = String(req.query.from || ''), to = String(req.query.to || '');
+  if (!isDay(from) || !isDay(to) || from > to) return res.status(400).json({ error: 'invalid_data' });
+  const params = [], add = (v) => `$${params.push(v)}`, where = [`c.role='client'`];
+  const clientId = parseInt(req.query.client, 10);
+  if (clientId > 0) where.push(`c.id=${add(clientId)}`);
+  else {
+    const group = groupFilter(req.query.group, 'c.group_id', add);
+    if (!group || req.query.group === 'none') return res.status(400).json({ error: 'invalid_data' });
+    where.push(group);
+  }
+  const scope = await adminClientScope(req);
+  const clients = (await db.all(`SELECT c.id, c.name, c.name_ar, g.name AS group_name FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE ${where.join(' AND ')} ORDER BY c.name`, params))
+    .filter((c) => inScope(scope, [c.id])).slice(0, FR_MAX_CLIENTS);
+  if (!clients.length) return res.status(404).json({ error: 'not_found' });
+  const layout = await folderLayout();
+  const out = [];
+  for (const c of clients) out.push(await clientFileReport(c, layout, from, to));
+  await audit(req, 'file_report_viewed', 'client', clientId > 0 ? clientId : null, { clients: out.length, from, to });
+  res.json({ from, to, today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date()), group: clientId > 0 ? null : (clients[0].group_name || ''), clients: out });
+});
+
 /* -------------------------------- expiry dates -------------------------------- */
 const EXPIRY_ALERT_DAYS = 30;
 const CAIRO_TODAY = `(NOW() AT TIME ZONE 'Africa/Cairo')::date`;
@@ -2473,7 +2615,7 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Hamada Portal running on http://0.0.0.0:${PORT}`);
   });
-  rolloverYear();
+  addLegalDocs().then(rolloverYear);
   setInterval(rolloverYear, 60 * 60 * 1000).unref();
 }
 

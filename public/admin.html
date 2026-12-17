@@ -39,17 +39,23 @@
       <button class="side-close" id="sideClose" aria-label="Close menu" type="button">&times;</button>
     </div>
     <nav class="side-nav">
-      <button class="navlink" data-tab="perf" id="perfNav" hidden><span class="ni">★</span><span data-i18n="perf_report">Comprehensive report</span></button>
+      <div class="navgroup" data-i18n="nav_g_home">Home</div>
       <button class="navlink" data-tab="today" id="todayNav" hidden><span class="ni">☀</span><span data-i18n="today_page">Today</span></button>
+      <button class="navlink" data-tab="perf" id="perfNav" hidden><span class="ni">★</span><span data-i18n="perf_report">Comprehensive report</span></button>
+      <div class="navgroup" data-i18n="nav_g_clients">Clients & files</div>
       <button class="navlink active" data-tab="clients"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M3 5h6l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 4v10h18V9H3Z"/></svg></span><span data-i18n="clients">Clients</span></button>
       <button class="navlink" data-tab="inbox"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M3 3h18a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 10 3.2 3.2H9l1-1h4l1 1h2.8L21 13V5H3v8Z"/></svg></span><span data-i18n="inbox">Inbox</span><span class="nav-badge" id="inboxBadge" hidden></span></button>
       <button class="navlink" data-tab="messages" id="messagesNav" hidden><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 1-2Zm0 2v12.2L7.3 16H20V5H4Zm3 3h10v1.6H7V8Zm0 3.4h7V13H7v-1.6Z"/></svg></span><span data-i18n="messages">Messages</span><span class="nav-badge" id="messagesBadge" hidden></span></button>
       <button class="navlink" data-tab="files"><span class="ni"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V7h3.5L13 3.5ZM7 12h10v1.6H7V12Zm0 3.4h10V17H7v-1.6Z"/></svg></span><span data-i18n="all_files">All files</span></button>
+      <div class="navgroup" data-i18n="nav_g_daily">Daily registers</div>
       <button class="navlink" data-tab="incoming" id="incomingNav" hidden><span class="ni">⇩</span><span data-i18n="incoming">Incoming register</span></button>
       <button class="navlink" data-tab="uploads" id="uploadsNav" hidden><span class="ni">⇧</span><span data-i18n="uploads_report">Daily uploads report</span></button>
       <button class="navlink" data-tab="work" id="workNav"><span class="ni">⏱</span><span data-i18n="work_report">Daily work report</span></button>
+      <div class="navgroup" data-i18n="nav_g_follow">Follow-up & reports</div>
+      <button class="navlink" data-tab="filereport" id="filereportNav" hidden><span class="ni">▤</span><span data-i18n="file_report">Client file report</span></button>
       <button class="navlink" data-tab="missing" id="missingNav" hidden><span class="ni">✗</span><span data-i18n="missing_report">Missing documents</span></button>
       <button class="navlink" data-tab="expiry" id="expiryNav" hidden><span class="ni">⏳</span><span data-i18n="expiry_dates">Expiry dates</span><span class="nav-badge" id="expiryBadge" hidden></span></button>
+      <div class="navgroup" data-i18n="nav_g_admin">Administration</div>
       <button class="navlink" data-tab="admins" id="adminsNav"><span class="ni">⚙</span><span data-i18n="admins_permissions">Admins & permissions</span></button>
       <button class="navlink" data-tab="settings" id="settingsNav"><span class="ni">✦</span><span data-i18n="portal_settings">Portal settings</span></button>
     </nav>
@@ -225,6 +231,22 @@
 
       <section class="tab" id="tab-today" hidden><div class="today-grid" id="todayCards"></div></section>
 
+      <section class="tab" id="tab-filereport" hidden>
+        <form class="card inc-card inc-noprint" id="frFilter">
+          <h2 data-i18n="file_report">Client file report</h2><p class="muted" data-i18n="fr_hint">A report to send to the client: legal documents, tax years, new uploads and what is still needed.</p>
+          <div class="inc-filters">
+            <label class="field"><span data-i18n="central_account">Central account</span><select class="input" id="frGroup"></select></label>
+            <label class="field"><span data-i18n="taxpayer_name">Taxpayer name</span><input class="input" id="frName" list="incNames" data-no-auto="1" maxlength="120" autocomplete="off"></label>
+            <label class="field"><span data-i18n="fr_from">From</span><input class="input" id="frFrom" type="date" required></label>
+            <label class="field"><span data-i18n="fr_to">To</span><input class="input" id="frTo" type="date" required></label>
+            <label class="field"><span data-i18n="fr_mode">Report type</span><select class="input" id="frMode"><option value="official" data-i18n="fr_official">Official — office details, logo and signatures</option><option value="informal" data-i18n="fr_informal">Informal — no office details</option></select></label>
+          </div>
+          <p class="muted" id="frErr" hidden></p>
+          <div class="toolbar-actions"><button class="btn primary" type="submit" data-i18n="show_report">Show report</button><button class="btn ghost" type="button" id="frPrint" data-i18n="print_report">Print / PDF</button></div>
+        </form>
+        <div id="frDoc"></div>
+      </section>
+
       <section class="tab" id="tab-missing" hidden>
         <form class="card inc-card inc-noprint" id="missFilter">
           <h2 data-i18n="missing_report">Missing documents</h2><p class="muted" data-i18n="miss_hint">Counts the files inside the standard folders.</p>
@@ -300,12 +322,14 @@
   <script src="/js/vendor/motion.js"></script>
   <script src="/js/i18n.js"></script>
   <script src="/js/common.js"></script>
+  <script src="/js/combo.js"></script>
   <script src="/js/motion-effects.js"></script>
   <script src="/js/incoming.js"></script>
   <script src="/js/folder-template.js"></script>
   <script src="/js/followup.js"></script>
   <script src="/js/workreport.js"></script>
   <script src="/js/perfreport.js"></script>
+  <script src="/js/filereport.js"></script>
   <script src="/js/admin.js"></script>
 </body>
 </html>

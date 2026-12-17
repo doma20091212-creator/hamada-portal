@@ -344,10 +344,12 @@
   // somewhere in the combined fields, in any order and regardless of
   // separators (so "invoice march" matches "March_Invoice_2024.pdf").
   function searchMatch(fields, query) {
-    const q = String(query ?? '').trim().toLowerCase();
+    // من غير فرق بين أ/إ/آ/ا و ة/ه و ى/ي والتشكيل
+    const fold = (s) => String(s ?? '').toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652\u0640]/g, '');
+    const q = fold(query).trim();
     if (!q) return true;
     const words = q.split(/\s+/).filter(Boolean);
-    const hay = (Array.isArray(fields) ? fields : [fields]).filter((v) => v != null && v !== '').join(' ').toLowerCase();
+    const hay = fold((Array.isArray(fields) ? fields : [fields]).filter((v) => v != null && v !== '').join(' '));
     return words.every((w) => hay.includes(w));
   }
 
