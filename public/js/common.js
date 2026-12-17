@@ -332,11 +332,18 @@
     api('/logout', { method: 'POST' }).finally(() => (location.href = '/'));
   }
 
+  /* opens the task manager signed in as the same person */
+  async function openTasks() {
+    try { location.href = (await api('/admin/tasks-link', { method: 'POST' })).url; }
+    catch (e) { errToast(e); }
+  }
+
   function bindTopActions() {
     const lb = document.getElementById('langBtn');
     if (lb) lb.onclick = () => { window.I18N.toggle(); window.I18N.apply(); if (window.__onLangChange) window.__onLangChange(); };
     const pw = document.getElementById('pwBtn'); if (pw) pw.onclick = () => passwordModal();
     const lo = document.getElementById('logoutBtn'); if (lo) lo.onclick = logout;
+    const tb = document.getElementById('tasksBtn'); if (tb) tb.onclick = openTasks;
   }
 
   /* ------------------------------- search --------------------------------- */

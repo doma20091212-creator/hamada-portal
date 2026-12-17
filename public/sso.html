@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0F2140">
+<title>Opening your account — Hamada Ahmed Ali for Accounting</title>
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Cairo:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="auth-body">
+  <main class="auth-main" style="min-height:100vh">
+    <div class="auth-form-wrap">
+      <section class="card auth-card" style="text-align:center">
+        <h2 data-i18n="sso_title">Opening your account</h2>
+        <p class="auth-hint" id="ssoWait" data-i18n="please_wait" role="status">Please wait</p>
+        <div id="ssoFail" hidden>
+          <div class="form-error" id="ssoError" role="alert"></div>
+          <p><button class="btn primary block" type="button" id="ssoBack" data-i18n="sso_back">Go back</button></p>
+          <p><a class="btn ghost block" href="/" data-i18n="signin">Sign in</a></p>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/sso.js"></script>
+</body>
+</html>

@@ -1031,6 +1031,9 @@ body.no-scroll{overflow:hidden}
 .top-section:empty{display:none}
 .top-title h1{font-size:21px}
 .top-actions{display:flex;align-items:center;gap:10px}
+.site-switch{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 13px;border:1px solid var(--gold-line);border-radius:99px;background:#FBF8EF;color:var(--navy-ink);font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s}
+.site-switch:hover{background:#fff;border-color:var(--gold)}
+@media (max-width:640px){.site-switch span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.site-switch{position:relative;padding:6px 10px}}
 .lang-pill.light{border-color:var(--line)}
 .lang-pill.light span{color:var(--muted)}
 html[lang=ar] .lang-pill.light .lp-ar,html[lang=en] .lang-pill.light .lp-en{background:var(--navy);color:#fff}

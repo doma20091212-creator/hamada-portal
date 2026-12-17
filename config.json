@@ -11,6 +11,10 @@
     "email": "doma20091212@gmail.com",
     "phone": "01010799378"
   },
+  "tasks": {
+    "supabase_url": "https://hdyrhzcstbmqorlqyhaw.supabase.co",
+    "supabase_key": "sb_publishable__oFIqrq5q9AsqpAeac0qOQ_9TU6DKxB"
+  },
   "server": {
     "port": 3000
   }

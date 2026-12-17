@@ -15,6 +15,7 @@ const { uploadFile, createFolder, renameFolder, moveFile, moveFolder, deleteFile
 const Layouts = require('./lib/layouts');
 const { PERMISSIONS, isOwner, hasPermission, hasClientAccess, can, getAdminProfile } = require('./lib/access');
 const { getAuthUrl, getTokens } = require('./lib/google-oauth');
+const Sso = require('./lib/sso');
 const U = require('./lib/util');
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
@@ -366,7 +367,7 @@ async function portfolioCompany(portfolioId, clientId) {
 }
 
 app.use('/api', (req, res, next) => {
-  if (['GET','HEAD','OPTIONS'].includes(req.method) || req.path === '/login' || req.path === '/session') return next();
+  if (['GET','HEAD','OPTIONS'].includes(req.method) || req.path === '/login' || req.path === '/sso' || req.path === '/session') return next();
   if (!req.user) return next();
   if (!req.session.csrf || req.get('x-csrf-token') !== req.session.csrf) return res.status(403).json({ error: 'csrf' });
   next();
@@ -436,6 +437,36 @@ app.post('/api/login', async (req, res) => {
   req.session.company = null;
   req.session.csrf = crypto.randomBytes(24).toString('hex');
   res.json({ user: pubUser(u), csrf: req.session.csrf });
+});
+
+// Arriving from the task manager with a one-time code.
+app.post('/api/sso', async (req, res) => {
+  const code = String(req.body?.code || '');
+  if (!/^[0-9a-f]{64}$/.test(code)) return res.status(400).json({ error: 'sso_expired' });
+  let r;
+  try { r = await Sso.signIn(CONFIG.tasks || {}, code, !IS_PROD); }
+  catch (e) { console.error('[sso]', e.message); return res.status(502).json({ error: 'sso_unavailable' }); }
+  if (r.error) return res.status(403).json({ error: r.error });
+  const u = r.user;
+  markActive(u.id, true);
+  req.session.uid = u.id;
+  req.session.company = null;
+  req.session.csrf = crypto.randomBytes(24).toString('hex');
+  req.user = u;
+  await audit(req, 'sso_login', 'user', u.id, { from: 'task_manager' });
+  res.json({ user: pubUser(u), csrf: req.session.csrf });
+});
+
+// Opening the task manager as the same person.
+app.post('/api/admin/tasks-link', requireAdmin, async (req, res) => {
+  // A first password is the phone number, so it must not open the other system too.
+  if (req.user.must_change) return res.status(403).json({ error: 'sso_change_password' });
+  let r;
+  try { r = await Sso.tasksLink(CONFIG.tasks || {}, req.user); }
+  catch (e) { console.error('[sso]', e.message); return res.status(502).json({ error: 'sso_unavailable' }); }
+  if (r.error) return res.status(409).json({ error: r.error });
+  await audit(req, 'sso_open_tasks', 'user', req.user.id);
+  res.json({ url: r.url });
 });
 
 app.get('/api/session', (req, res) => {
