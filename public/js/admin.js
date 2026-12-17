@@ -15,6 +15,8 @@
     folderFilter: '',
     folderQ: '',
     pending: [],
+    pendingTree: [],     // files of pasted folders: {file, rel}
+    clip: null,          // copied inside the portal: {client_id, file_ids, folder_ids}
     selectedClients: new Set(),
     selectedFiles: new Set(),
     selectedFolders: new Set(),
@@ -771,14 +773,14 @@
   async function openFolder(id) {
     try {
       S.folderView = await UI.api('/admin/client-folders/' + id);
-      S.folderFilter = ''; S.folderQ = ''; S.pending = [];
+      S.folderFilter = ''; S.folderQ = ''; S.pending = []; S.pendingTree = [];
       const myGen = ++folderViewGen;
       const entry = renderFolderModal();
       // A modal's own close animation finishes ~160ms after closeModal() is
       // called. If this flow already closed and reopened a fresher folder
       // modal in the meantime (a newer generation), that stale close must not
       // null out the state the newer modal is actively using.
-      if (entry) entry.onClose = () => { if (folderViewGen === myGen) { S.folderView = null; S.pending = []; } };
+      if (entry) entry.onClose = () => { if (folderViewGen === myGen) { S.folderView = null; S.pending = []; S.pendingTree = []; } };
     }
     catch (e) { UI.errToast(e); }
   }
@@ -794,6 +796,7 @@
       </div>
       <div class="fm-tools">
         <button class="btn-send sm" id="fmOpenUpload" type="button">${UI.icon('upload')}<span>${esc(t('upload_files_btn'))}</span></button>
+        <span class="fp-paste" id="fmPasteWrap" hidden><button class="btn ghost" id="fmPaste" type="button"></button><button class="iconbtn" id="fmClipX" type="button" title="${esc(t('fp_clear_clip'))}" aria-label="${esc(t('fp_clear_clip'))}">${UI.icon('x')}</button></span>
         ${has('manage_folders')?`<button class="btn ghost" id="manageFoldersBtn">${UI.icon('folder')} ${esc(t('folders'))}</button>`:''}
         ${(has('manage_clients') || has('manage_folders'))?`<button class="btn ghost" id="clientFolderAccessBtn">${UI.icon('eye')} ${esc(t('client_folder_visibility'))}</button>`:''}
         <div class="search fm-search"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg><input id="fmSearch" class="input plain" data-i18n-ph="search_client_files" placeholder="${esc(t('search_client_files'))}" autocomplete="off" value="${esc(S.folderQ)}"></div>
@@ -808,7 +811,15 @@
       <div class="fm-sheet-wrap" id="fmSheet" hidden>
         <div class="fm-sheet" role="dialog" aria-modal="true">
           <div class="fm-sheet-head"><h3>${UI.icon('upload')} ${esc(t('upload_files_btn'))} — ${esc(cname(client))}</h3><button class="iconbtn" id="fmSheetX" type="button">${UI.icon('x')}</button></div>
-          <label class="field"><span>${esc(t('destination_folder'))}</span><select class="input" id="fmFolderId"><option value="">${esc(t('root'))}</option>${(S.folderView.folderTree||[]).map(f=>`<option value="${f.id}">${esc(f.folder_path)} · ${Number(f.file_count)||0} ${esc(t('files_count'))}</option>`).join('')}</select></label>
+          <input type="hidden" id="fmFolderId" value="">
+          <div class="fp-steps"><span class="fp-step" id="fpStep1"><b>1</b>${esc(t('fp_step_place'))}</span><span class="fp-step" id="fpStep2"><b>2</b>${esc(t('fp_step_files'))}</span></div>
+          <div id="fpPick">
+            <div class="fp-nav"><button class="btn ghost sm fp-back" id="fpBack" type="button"><span class="fp-chev back" aria-hidden="true"></span>${esc(t('fp_back'))}</button><nav class="fp-crumbs" id="fpCrumbs" aria-label="${esc(t('destination_folder'))}"></nav></div>
+            <div class="fp-list" id="fpList"></div>
+            <div class="fp-bar"><div class="fp-where"><small>${esc(t('fp_upload_to'))}</small><b id="fpPath"></b></div><button class="btn primary" id="fpChoose" type="button">${UI.icon('upload')} ${esc(t('fp_upload_here'))}</button></div>
+          </div>
+          <div id="fpFiles" hidden>
+          <div class="fp-chosen"><span class="fp-ico">${UI.icon('folder')}</span><div class="fp-where"><small>${esc(t('fp_upload_to'))}</small><b id="fpChosenPath"></b></div><button class="btn ghost sm" id="fpChange" type="button">${esc(t('fp_change'))}</button></div>
           <div class="dropzone" id="fmDrop" tabindex="0">
             <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 3 6.5 8.5 7.9 9.9 11 6.8V16h2V6.8l3.1 3.1 1.4-1.4L12 3ZM5 18v3h14v-3h-2v1H7v-1H5Z"/></svg>
             <p class="dz-big">${esc(t('upload_here'))}</p>
@@ -825,6 +836,7 @@
             <button class="btn ghost" id="fmFolderUploadBtn" type="button" title="${esc(t('folder_upload_hint'))}">${UI.icon('folder')} ${esc(t('upload_folder'))}</button><input type="file" id="fmFolderInput" webkitdirectory directory multiple hidden>
             <button class="btn primary" id="fmUpload" disabled>${UI.icon('upload')} ${esc(t('upload'))}</button>
           </div>
+          </div>
         </div>
       </div>`;
     const entry = UI.openModal(html, { wide: true });
@@ -832,7 +844,43 @@
     entry.box.querySelector('#fmX').onclick = () => UI.closeModal();
     // نافذة الرفع: بتفتح على الفولدر المفتوح حاليًا
     const sheet = entry.box.querySelector('#fmSheet');
-    const openSheet = () => { const sel = entry.box.querySelector('#fmFolderId'); if (S.folderFilter && sel.querySelector(`option[value="${S.folderFilter}"]`)) { sel.value = S.folderFilter; suggestNaming(); } sheet.hidden = false; };
+    // Destination picker: open a folder to see the folders inside it, step by step, then "Upload here".
+    const fpTree = () => S.folderView.folderTree || [];
+    const fpNode = (id) => fpTree().find((x) => String(x.id) === String(id));
+    let fpPath = [];
+    const fpCurrent = () => (fpPath.length ? fpPath[fpPath.length - 1] : null);
+    const fpKids = (id) => fpTree().filter((x) => (x.parent_id == null ? null : Number(x.parent_id)) === (id == null ? null : Number(id)));
+    const fpPathText = () => [t('root')].concat(fpPath.map((id) => (fpNode(id) || {}).name || '')).join(window.I18N.dir === 'rtl' ? ' ‹ ' : ' › ');
+    function fpPathTo(id) { const out = []; let n = fpNode(id); const seen = new Set(); while (n && !seen.has(n.id)) { seen.add(n.id); out.unshift(Number(n.id)); n = n.parent_id == null ? null : fpNode(n.parent_id); } return out; }
+    function fpCount(n) { return n === 1 ? t('fp_one_folder') : n === 2 ? t('fp_two_folders') : `${n} ${t('fp_folders')}`; }
+    function fpRender() {
+      const cur = fpCurrent();
+      document.getElementById('fmFolderId').value = cur == null ? '' : String(cur);
+      const back = document.getElementById('fpBack'); back.disabled = !fpPath.length;
+      const crumbs = [{ id: null, depth: 0, name: t('root') }].concat(fpPath.map((id, i) => ({ id, depth: i + 1, name: (fpNode(id) || {}).name || '' })));
+      document.getElementById('fpCrumbs').innerHTML = crumbs.map((c, i) => `${i ? '<span class="fp-sep" aria-hidden="true"></span>' : ''}<button type="button" class="fp-crumb${i === crumbs.length - 1 ? ' on' : ''}" data-depth="${c.depth}"${i === crumbs.length - 1 ? ' aria-current="location"' : ''}>${esc(c.name)}</button>`).join('');
+      const kids = fpKids(cur);
+      const list = document.getElementById('fpList');
+      list.innerHTML = kids.length ? kids.map((k) => { const sub = fpKids(k.id).length; return `<button type="button" class="fp-row" data-open="${k.id}"><span class="fp-ico">${UI.icon('folder')}</span><span class="fp-txt"><b>${esc(k.name)}</b><small>${sub ? esc(fpCount(sub)) + ' · ' : ''}${Number(k.file_count) || 0} ${esc(t('files_count'))}${k.staff_only ? ' · ' + esc(t('staff_only')) : ''}</small></span><span class="fp-open">${esc(t('fp_open'))}</span><span class="fp-chev" aria-hidden="true"></span></button>`; }).join('')
+        : `<div class="fp-empty">${UI.icon('folder')}<p>${esc(t('fp_no_sub'))}</p><p>${esc(t('fp_no_sub_hint'))}</p></div>`;
+      list.scrollTop = 0;
+      list.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { fpPath = fpPath.concat(Number(b.dataset.open)); fpRender(); }));
+      document.getElementById('fpCrumbs').querySelectorAll('[data-depth]').forEach((b) => (b.onclick = () => { fpPath = fpPath.slice(0, Number(b.dataset.depth)); fpRender(); }));
+      document.getElementById('fpPath').textContent = fpPathText();
+      document.getElementById('fpChosenPath').textContent = fpPathText();
+    }
+    function fpStep(step) {
+      const pick = step === 'pick';
+      document.getElementById('fpPick').hidden = !pick;
+      document.getElementById('fpFiles').hidden = pick;
+      document.getElementById('fpStep1').classList.toggle('on', pick);
+      document.getElementById('fpStep2').classList.toggle('on', !pick);
+      if (!pick) suggestNaming();
+    }
+    document.getElementById('fpBack').onclick = () => { fpPath = fpPath.slice(0, -1); fpRender(); };
+    document.getElementById('fpChoose').onclick = () => fpStep('files');
+    document.getElementById('fpChange').onclick = () => fpStep('pick');
+    const openSheet = () => { fpPath = S.folderFilter && fpNode(S.folderFilter) ? fpPathTo(S.folderFilter) : []; fpRender(); fpStep('pick'); sheet.hidden = false; };
     const closeSheet = () => { sheet.hidden = true; };
     const ob = entry.box.querySelector('#fmOpenUpload'); if (ob) ob.onclick = openSheet;
     entry.box.querySelector('#fmSheetX').onclick = closeSheet;
@@ -857,8 +905,11 @@
     function renderPending() {
       const ul = document.getElementById('fmPend');
       ul.innerHTML = S.pending.map((f, i) => `<li><span>${UI.icon('file')}</span><span class="nm">${esc(f.name)}</span><span class="muted">${window.I18N.fmtSize(f.size)}</span><button class="rm" data-i="${i}">✕</button></li>`).join('');
+      const tops = [...new Set(S.pendingTree.map((x) => x.rel.split('/')[0]))];
+      ul.innerHTML += tops.map((d) => `<li><span>${UI.icon('folder')}</span><span class="nm">${esc(d)}</span><span class="muted">${S.pendingTree.filter((x) => x.rel.split('/')[0] === d).length} ${esc(t('files_count'))}</span><button class="rm" data-dir="${esc(d)}">✕</button></li>`).join('');
       ul.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { S.pending.splice(+b.dataset.i, 1); renderPending(); }));
-      document.getElementById('fmUpload').disabled = !S.pending.length;
+      ul.querySelectorAll('[data-dir]').forEach((b) => (b.onclick = () => { S.pendingTree = S.pendingTree.filter((x) => x.rel.split('/')[0] !== b.dataset.dir); renderPending(); }));
+      document.getElementById('fmUpload').disabled = !S.pending.length && !S.pendingTree.length;
       renderNaming();
     }
     // The chosen folder suggests the description and the year; both can be edited.
@@ -877,19 +928,29 @@
       document.getElementById('nmPeriod').value = year || (node ? '' : `${now.slice(5, 7)}-${now.slice(0, 4)}`);
       renderNaming();
     }
-    document.getElementById('fmFolderId').onchange = suggestNaming;
     ['nmUse', 'nmDoc', 'nmPeriod'].forEach((id) => { document.getElementById(id).oninput = renderNaming; });
     suggestNaming();
     renderPending();
 
     document.getElementById('fmUpload').onclick = async () => {
-      if (!S.pending.length) return;
+      if (!S.pending.length && !S.pendingTree.length) return;
+      const btn = document.getElementById('fmUpload');
+      if (S.pendingTree.length) {
+        const parent = document.getElementById('fmFolderId').value || '';
+        const tree = S.pendingTree.slice(); const share = (Date.now() - prepFrom) / (tree.length + S.pending.length); let done = 0;
+        btn.disabled = true;
+        try {
+          for (const x of tree) { const fd = new FormData(); fd.append('prep_ms', String(Math.round(share))); fd.append('file', x.file, x.file.name); fd.append('relative_path', x.rel); if (parent) fd.append('parent_id', parent); await UI.api(`/admin/clients/${client.id}/folder-upload`, { method: 'POST', body: fd, loadingMessage: `${t('uploading')} ${done + 1}/${tree.length}` }); done++; S.pendingTree = S.pendingTree.filter((y) => y !== x); }
+          UI.toast(`${done} ${t('uploaded_n')}`, 'ok');
+        } catch (e) { UI.errToast(e); renderPending(); return; }
+        prepFrom = Date.now() - Math.round(share * S.pending.length);
+        if (!S.pending.length) { closeSheet(); prepFrom = Date.now(); renderPending(); S.folderView = await UI.api('/admin/client-folders/' + client.id); renderFolderTable(); await Promise.all([loadStats(), loadClients()]); renderClients(); return; }
+      }
       const fd = new FormData();
       fd.append('prep_ms', String(Date.now() - prepFrom));
       for (const f of (document.getElementById('nmUse').checked ? window.RegisterKit.uniformFiles(naming(), S.pending) : S.pending)) fd.append('files', f);
       const folderId = document.getElementById('fmFolderId').value;
       if (folderId) { const node=(S.folderView.folderTree||[]).find(x=>String(x.id)===String(folderId)); fd.append('folder_id',folderId); if(node) fd.append('folder',node.name); }
-      const btn = document.getElementById('fmUpload');
       btn.disabled = true;
       try {
         const r = await UI.api(`/admin/clients/${client.id}/files`, { method: 'POST', body: fd, loadingMessage: t('uploading') });
@@ -907,6 +968,24 @@
       } catch (e) { UI.errToast(e); btn.disabled = !S.pending.length; }
     };
 
+    // Files or whole folders pasted from the computer (Ctrl+V) go into this upload window.
+    S.fmPasteIntoUpload = async (plain, dirEntries) => {
+      if (sheet.hidden) { fpPath = S.folderFilter && fpNode(S.folderFilter) ? fpPathTo(S.folderFilter) : []; fpRender(); sheet.hidden = false; }
+      fpStep('files');
+      if (plain.length) S.pending = UI.clientCheckFiles([...S.pending, ...plain]);
+      if (dirEntries.length) {
+        const out = [];
+        const walk = async (entry, prefix) => {
+          if (entry.isFile) { const file = await new Promise((ok, no) => entry.file(ok, no)); out.push({ file, rel: prefix + file.name }); }
+          else if (entry.isDirectory) { const reader = entry.createReader(); for (;;) { const batch = await new Promise((ok, no) => reader.readEntries(ok, no)); if (!batch.length) break; for (const e of batch) await walk(e, prefix + entry.name + '/'); } }
+        };
+        try { for (const d of dirEntries) await walk(d, ''); } catch (e) { UI.toast(t('fp_paste_folder_unsupported'), 'err'); }
+        // Same size and type checks as single files, without the 12-file limit (like "Upload folder").
+        for (const x of out) if (UI.clientCheckFiles([x.file]).length) S.pendingTree.push(x);
+      }
+      renderPending();
+    };
+    renderPasteBtn();
     const mfb=document.getElementById('manageFoldersBtn'); if(mfb) mfb.onclick=()=>folderManagerModal(client.id);
     const cvb=document.getElementById('clientFolderAccessBtn'); if(cvb) cvb.onclick=()=>folderVisibilityModal(client.id);
     renderFolderTable();
@@ -1048,7 +1127,7 @@
     document.getElementById('fmTbl').innerHTML = fileTableHTML(directFiles, { showClient: false, selectable: true });
     document.getElementById('fmEmpty').hidden = directFiles.length > 0 || shownFolders.length > 0;
     wireFolderActions();
-    wireFileSelection(document.getElementById('fmTbl')); renderFolderSelectionBar();
+    wireFileSelection(document.getElementById('fmTbl')); renderFolderSelectionBar(); renderPasteBtn();
   }
 
   function fileTableHTML(rows, { showClient, selectable = false }) {
@@ -1084,7 +1163,7 @@
     el.hidden=!n; if(!n)return;
     const canDelete=(nFiles>0&&has('delete_files'))||(nFolders>0&&has('manage_folders'));
     const canMove=nFiles>0&&has('manage_folders');
-    el.innerHTML=`<span><b>${n}</b> ${esc(t('selected'))}</span><span class="selection-actions">${has('view_files')?`<button class="btn ghost sm" id="bulkFolderDownload">${UI.icon('download')} ${esc(t('download_selected'))}</button>`:''}${canMove?`<button class="btn ghost sm" id="bulkFileMove">${UI.icon('move')} ${esc(t('move_selected'))}</button>`:''}${canDelete?`<button class="btn danger sm" id="bulkFolderDelete">${UI.icon('trash')} ${esc(t('delete_selected'))}</button>`:''}<button class="btn ghost sm" id="clearFolderSelection">${esc(t('clear_selection'))}</button></span>`;
+    el.innerHTML=`<span><b>${n}</b> ${esc(t('selected'))}</span><span class="selection-actions">${has('view_files')?`<button class="btn ghost sm" id="bulkFolderDownload">${UI.icon('download')} ${esc(t('download_selected'))}</button>`:''}${has('view_files')?`<button class="btn ghost sm" id="bulkCopy">${UI.icon('file')} ${esc(t('fp_copy'))}</button>`:''}${canMove?`<button class="btn ghost sm" id="bulkFileMove">${UI.icon('move')} ${esc(t('move_selected'))}</button>`:''}${canDelete?`<button class="btn danger sm" id="bulkFolderDelete">${UI.icon('trash')} ${esc(t('delete_selected'))}</button>`:''}<button class="btn ghost sm" id="clearFolderSelection">${esc(t('clear_selection'))}</button></span>`;
     document.getElementById('clearFolderSelection').onclick=()=>{S.selectedFiles.clear();S.selectedFolders.clear();renderFolderTable();};
     const d=document.getElementById('bulkFolderDownload'); if(d)d.onclick=()=>{
       const p=new URLSearchParams();
@@ -1092,6 +1171,7 @@
       p.set('file_ids',JSON.stringify([...S.selectedFiles]));
       location.href='/api/admin/download-selected?'+p.toString();
     };
+    const cp=document.getElementById('bulkCopy'); if(cp)cp.onclick=()=>copySelection();
     const mv=document.getElementById('bulkFileMove'); if(mv)mv.onclick=()=>bulkMoveFilesModal();
     const x=document.getElementById('bulkFolderDelete'); if(x)x.onclick=async()=>{
       if(!(await UI.confirmBox(`${t('delete_selected')} (${n})`)))return;
@@ -1105,6 +1185,59 @@
       await refreshFolder();
     };
   }
+
+  /* ----------------------- copy & paste inside the portal ----------------------- */
+  // Copy remembers the chosen files and folders; "Paste here" makes copies in the folder that is open,
+  // for this client or any other one. The originals stay where they are.
+  function copySelection(){
+    if(!S.folderView||(!S.selectedFiles.size&&!S.selectedFolders.size))return false;
+    S.clip={client_id:S.folderView.client.id,file_ids:[...S.selectedFiles],folder_ids:[...S.selectedFolders]};
+    S.selectedFiles.clear(); S.selectedFolders.clear();
+    UI.toast(t('fp_copied',{n:S.clip.file_ids.length+S.clip.folder_ids.length}),'ok');
+    renderFolderTable(); return true;
+  }
+  function renderPasteBtn(){
+    const wrap=document.getElementById('fmPasteWrap'); if(!wrap)return;
+    const n=S.clip?S.clip.file_ids.length+S.clip.folder_ids.length:0;
+    wrap.hidden=!n||!has('upload_files'); if(wrap.hidden)return;
+    const b=document.getElementById('fmPaste'); b.innerHTML=`${UI.icon('file')} ${esc(t('fp_paste_here'))} (${n})`; b.onclick=()=>pasteCopies();
+    document.getElementById('fmClipX').onclick=()=>{S.clip=null;renderPasteBtn();};
+  }
+  async function pasteCopies(){
+    if(!S.clip||!S.folderView)return;
+    try{
+      const r=await UI.api('/admin/copy',{method:'POST',body:{file_ids:S.clip.file_ids,folder_ids:S.clip.folder_ids,client_id:S.folderView.client.id,folder_id:S.folderFilter||null},loadingMessage:t('fp_copying')});
+      UI.toast(t('fp_pasted',{files:r.files,folders:r.folders}),'ok');
+      if(r.failed&&r.failed.length)UI.toast(t(r.failed.some(x=>x.error==='copy_into_itself')?'fp_copy_into_itself':'fp_paste_failed',{n:r.failed.length}),'err');
+      await refreshFolder();
+    }catch(e){UI.errToast(e);}
+  }
+  // Ctrl+C / Ctrl+V while a client's files are open.
+  const typing=(el)=>el&&(el.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)&&!(el.type==='checkbox'||el.type==='file'||el.type==='hidden'));
+  document.addEventListener('copy',(e)=>{
+    if(!S.folderView||!document.querySelector('.fm-modal')||typing(document.activeElement))return;
+    if(String(window.getSelection&&window.getSelection()||''))return;
+    if(copySelection())e.preventDefault();
+  });
+  document.addEventListener('paste',(e)=>{
+    if(!S.folderView||!document.querySelector('.fm-modal')||typing(document.activeElement))return;
+    const dt=e.clipboardData; const plain=[],dirs=[],maybeDirs=[];
+    for(const it of [...((dt&&dt.items)||[])]){
+      if(it.kind!=='file')continue;
+      const entry=it.webkitGetAsEntry?it.webkitGetAsEntry():null;
+      if(entry&&entry.isDirectory){dirs.push(entry);continue;}
+      const f=it.getAsFile(); if(!f)continue;
+      if(!entry&&!f.type&&!f.size)maybeDirs.push(f); else plain.push(f);
+    }
+    if(plain.length||dirs.length||maybeDirs.length){
+      e.preventDefault();
+      if(!has('upload_files'))return;
+      if(maybeDirs.length)UI.toast(t('fp_paste_folder_unsupported'),'err');
+      if((plain.length||dirs.length)&&S.fmPasteIntoUpload)S.fmPasteIntoUpload(plain,dirs);
+      return;
+    }
+    if(S.clip&&has('upload_files')&&document.getElementById('fmSheet')?.hidden!==false){e.preventDefault();pasteCopies();}
+  });
 
   function bulkMoveFilesModal(){
     const chosen=(S.folderView.files||[]).filter((f)=>S.selectedFiles.has(f.id)).map((f)=>({...f,client_id:S.folderView.client.id}));
