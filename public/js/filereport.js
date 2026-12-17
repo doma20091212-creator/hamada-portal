@@ -125,5 +125,21 @@
     }
   }
 
+  // باقي التقارير (الوارد، الرفع، الإنجاز، الشامل، النواقص): وقت الطباعة بتاخد نفس ترويسة المكتب وتنسيقه
+  const PRINTED = { incoming: ['IN', 'INCOMING REGISTER REPORT'], uploads: ['UP', 'DOCUMENT UPLOADS REPORT'], work: ['WR', 'DAILY WORK REPORT'], perf: ['PF', 'PERFORMANCE REPORT'], missing: ['MS', 'MISSING DOCUMENTS REPORT'] };
+  window.addEventListener('beforeprint', () => {
+    const tab = Object.keys(PRINTED).map((k) => $('tab-' + k)).find((el) => el && !el.hidden);
+    if (!tab) return;
+    const [code, en] = PRINTED[tab.id.slice(4)];
+    const today = Kit.today();
+    const head = tab.querySelector('.inc-print-head');
+    tab.classList.add('rp');
+    tab.querySelectorAll('.rp-lh,.rp-foot').forEach((el) => el.remove());
+    head.insertAdjacentHTML('beforebegin', `<div class="rp-lh">${letterhead(true, `${code}-${today.replace(/-/g, '')}`, today)}</div>`);
+    const h2 = head.querySelector('h2');
+    if (!h2.querySelector('small')) h2.insertAdjacentHTML('beforeend', `<small>${en}</small>`);
+    tab.insertAdjacentHTML('beforeend', `<div class="fr-foot rp-foot"><span>صادر من بوابة مكتب حمادة أحمد علي — هذا التقرير سري</span><span>تاريخ الإصدار: ${day(today)}</span></div>`);
+  });
+
   window.FileReport = { show, letterhead };
 })();

@@ -740,3 +740,38 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
   #expReport .fr-paper{box-shadow:none;max-width:none}
   #expReport .fr-t tr{break-inside:avoid}
 }
+
+/* ═══ شكل موحد لكل التقارير وقت الطباعة: ترويسة المكتب + نفس تنسيق تقرير ملف الممول ═══ */
+.rp-lh,.rp-foot{display:none}
+.inc-print-head h2 small{display:block;font-family:var(--font-heading);color:var(--gold);letter-spacing:.2em;font-size:10px;font-weight:600;margin-block-start:2px}
+@media print{
+  .rp{position:relative;font-family:Cairo,var(--font);color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .rp .rp-lh{display:block;margin:0 0 14px;position:relative}
+  .rp .rp-lh .fr-wm{top:260px;position:fixed;opacity:.03}
+  .rp .inc-print-head{display:flex!important;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2px solid var(--navy);padding-bottom:8px;margin:0 0 14px!important}
+  .rp .inc-print-head h2{margin:0!important;font-size:20px!important;color:var(--navy)}
+  .rp .inc-print-head p{margin:0!important;font-size:11px!important;color:var(--muted);text-align:end;max-width:55%}
+  .rp .rp-foot{display:flex;margin-top:18px}
+  .rp .card{box-shadow:none!important;border:0!important;border-radius:0!important;background:none!important;padding:0!important;margin-block-end:14px!important;overflow:visible!important}
+  .rp .card :is(h2,h3){margin:0 0 6px!important;padding:0!important;font-size:13px!important;color:var(--navy);display:flex;align-items:center;gap:8px}
+  .rp .card :is(h2,h3)::before{content:'';width:4px;height:14px;background:var(--gold);border-radius:2px;flex:none}
+  .rp h2.pf-head{color:var(--navy);font-size:15px;border-bottom:1px solid var(--gold);padding-bottom:4px}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf,#tab-missing).rp .tbl{width:100%;border-collapse:collapse;font-size:10.5px}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf,#tab-missing).rp .tbl th{background:#F7F9FC!important;color:var(--navy)!important;font-weight:700;border:0;border-top:1px solid var(--navy);border-bottom:1px solid #CBD5E3;padding:6px 7px}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf,#tab-missing).rp .tbl td{border:0;border-bottom:1px solid #E6E9EF;padding:5px 7px;vertical-align:top}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf).rp .tbl tr{break-inside:avoid}
+  #tab-missing.rp #missTbl :is(td,th){border:1px solid #E1E5EC;vertical-align:middle}
+  #tab-missing.rp #missTbl th{border-top:1px solid var(--navy)}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf).rp .tag{display:inline-block;border-radius:99px!important;padding:1px 8px!important;font-size:9.5px;font-weight:800;white-space:nowrap}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf).rp .tag.red{background:#FAECEB!important;color:var(--bad)}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf).rp .tag.green{background:#E7F4EC!important;color:var(--good)}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf).rp .tag.gold{background:var(--warn-bg)!important;color:var(--warn-ink)}
+  :is(#tab-incoming,#tab-uploads,#tab-work,#tab-perf).rp .tag.gray{background:#EEF0F3!important;color:#6B7686}
+  .rp .up-day td{background:#FBFAF6!important;color:var(--navy);font-weight:800}
+  .rp .pf-card{border:1px solid var(--line)!important;border-radius:9px;background:#FBFAF6!important}
+  .rp .pf-card:first-child{border:1.5px solid var(--gold)!important}
+  .rp .muted:not(.inc-noprint){font-size:10.5px}
+  /* الطباعة على A4 بالطول كانت بتطبّق شكل الموبايل على تقرير ملف الممول */
+  .fr-kpis{grid-template-columns:repeat(5,1fr)!important}.exp-kpis{grid-template-columns:repeat(4,1fr)!important}
+  .fr-who{flex-direction:row!important}.fr-head{flex-wrap:nowrap!important;padding:22px 30px!important}.fr-head .ref{margin-inline-start:auto!important;text-align:left!important}.fr-body{padding:20px 30px 26px!important}
+}
