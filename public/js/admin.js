@@ -38,6 +38,8 @@
 
     document.querySelectorAll('.navlink').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
     document.getElementById('addClientBtn').onclick = () => clientFormModal(null);
+    setupUserMenu();
+    const inboxCard = document.getElementById('stInboxCard'); if (inboxCard) inboxCard.onclick = () => setTab('inbox');
     document.getElementById('folderTemplateBtn').onclick = () => window.FolderTemplate.open(S.clients);
     const addAdmin = document.getElementById('addAdminBtn'); if (addAdmin) addAdmin.onclick = () => adminFormModal(null);
     const saveSettings = document.getElementById('saveSettingsBtn'); if (saveSettings) saveSettings.onclick = saveSettingsForm;
@@ -56,7 +58,7 @@
 
     window.__onLangChange = () => render();
     await refreshAll();
-    if (has('chat')) startMessagePolling();
+    if (has('chat')) { startMessagePolling(); loadThreads().then(() => { if (S.tab === 'clients') renderClients(); }); }
   }
 
   async function refreshAll() {
@@ -82,6 +84,10 @@
 
   function render() {
     document.getElementById('pageTitle').textContent = TAB_TITLE();
+    const sec = document.getElementById('pageSection');
+    if (sec) { const link = document.querySelector(`.side-nav .navlink[data-tab="${S.tab}"]`); let g = link && link.previousElementSibling; while (g && !g.classList.contains('navgroup')) g = g.previousElementSibling; sec.textContent = g ? g.textContent : ''; }
+    const companies = (S.clientView || 'companies') === 'companies';
+    ['clientSearchBox', 'clientActions', 'clientGroupsRow'].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.toggle('lay-off', !companies); });
     document.querySelectorAll('.tab').forEach((s) => (s.hidden = s.id !== 'tab-' + S.tab));
     if (S.tab === 'clients') { renderClients(); renderPortfolios(); }
     if (S.tab === 'inbox') renderInbox();
@@ -190,11 +196,52 @@
   }
   const portfoliosOf = (clientId) => S.portfolios.filter((p) => p.companies.some((c) => c.id === clientId));
 
+  function setupUserMenu() {
+    const btn = document.getElementById('userBtn'), drop = document.getElementById('userDrop'); if (!btn || !drop) return;
+    const close = () => { drop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+    btn.onclick = (e) => { e.stopPropagation(); drop.hidden = !drop.hidden; btn.setAttribute('aria-expanded', String(!drop.hidden)); };
+    document.addEventListener('click', (e) => { if (!drop.contains(e.target)) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    drop.querySelectorAll('button').forEach((b) => b.addEventListener('click', close));
+    const av = document.getElementById('whoAvatar'); const n = String(window.APP.user.name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase(); if (av) av.textContent = n;
+  }
+
+  // قايمة ⋯ لكل عميل في الجدول
+  function clientMenu(anchor, c) {
+    document.querySelectorAll('.row-menu').forEach((m) => m.remove());
+    const items = [];
+    if (has('manage_clients')) items.push(['edit', UI.icon('pencil'), t('edit_details')]);
+    if (has('chat')) items.push(['chat', '💬', t('messages')]);
+    if (has('manage_clients')) items.push(['reset', UI.icon('key'), t('reset_password')]);
+    if (has('manage_clients')) items.push(['del', UI.icon('trash'), t('delete_client'), 'out']);
+    if (!items.length) return;
+    const m = document.createElement('div');
+    m.className = 'user-drop row-menu';
+    m.innerHTML = items.map(([a, ic, label, cls]) => `<button type="button" data-menu="${a}" class="${cls || ''}">${ic}<span>${esc(label)}</span></button>`).join('');
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect(), rtl = document.documentElement.dir === 'rtl';
+    const top = r.bottom + 6 + m.offsetHeight > window.innerHeight ? r.top - m.offsetHeight - 6 : r.bottom + 6;
+    m.style.top = Math.max(8, top) + 'px';
+    m.style.left = (rtl ? r.left : Math.max(8, r.right - m.offsetWidth)) + 'px';
+    const close = () => { m.remove(); document.removeEventListener('click', outside, true); window.removeEventListener('scroll', close, true); };
+    const outside = (e) => { if (!m.contains(e.target) && e.target !== anchor) close(); };
+    setTimeout(() => { document.addEventListener('click', outside, true); window.addEventListener('scroll', close, true); });
+    m.querySelectorAll('[data-menu]').forEach((b) => (b.onclick = () => {
+      close();
+      const a = b.dataset.menu;
+      if (a === 'edit') clientFormModal(c);
+      if (a === 'chat') openConversation(c.id);
+      if (a === 'reset') resetPw(c);
+      if (a === 'del') delClient(c);
+    }));
+  }
+
   function setClientView(view) {
     S.clientView = view;
     document.querySelectorAll('#clientViewSeg [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     document.getElementById('companiesPanel').hidden = view !== 'companies';
     document.getElementById('portfoliosPanel').hidden = view !== 'portfolios';
+    ['clientSearchBox', 'clientActions', 'clientGroupsRow'].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.toggle('lay-off', view !== 'companies'); });
     if (view === 'portfolios') loadPortfolios().then(renderPortfolios);
   }
 
@@ -302,6 +349,8 @@
   }
 
   const cname = (c) => (window.I18N.lang === 'ar' && c.name_ar) ? c.name_ar : c.name;
+  const initialsOf = (n) => String(n || '?').replace(/[-_.]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  const unreadOf = (id) => { const th = (S.msgThreads || []).find((x) => x.client_id === id); return th ? th.unread : 0; };
 
   function renderClientGroupChips() {
     const wrap = document.getElementById('clientGroupChips');
@@ -337,19 +386,23 @@
         <tr data-id="${c.id}">
           <td class="select-col"><input type="checkbox" class="client-select" data-client-select="${c.id}" ${S.selectedClients.has(c.id)?'checked':''}></td>
           <td>
-            <div class="cell-main">${esc(cname(c))} ${c.active ? '' : `<span class="tag red">${esc(t('disabled'))}</span>`} ${c.group_name ? `<span class="tag gold">${esc(c.group_name)}</span>` : ''} ${portfoliosOf(c.id).map((p) => `<span class="tag blue" title="${esc(t('portfolios_view'))}">${esc(cname(p))}</span>`).join(' ')}</div>
-            ${c.name_ar && cname(c) === c.name ? `<div class="cell-sub">${esc(c.name_ar)}</div>` : ''}
-            ${c.accountant_id ? `<div class="cell-sub">${esc(t('accountant'))}: ${esc((window.I18N.lang === 'ar' && c.accountant_name_ar) || c.accountant_name)}</div>` : ''}
+            <div class="cl-cell">
+              <span class="cl-av">${esc(initialsOf(cname(c)))}</span>
+              <div class="cl-txt">
+                <div class="cell-main">${esc(cname(c))} ${c.active ? '' : `<span class="tag red">${esc(t('disabled'))}</span>`} ${c.group_name ? `<span class="tag gold">${esc(c.group_name)}</span>` : ''} ${portfoliosOf(c.id).map((p) => `<span class="tag blue" title="${esc(t('portfolios_view'))}">${esc(cname(p))}</span>`).join(' ')}</div>
+                ${c.name_ar && cname(c) === c.name ? `<div class="cell-sub">${esc(c.name_ar)}</div>` : ''}
+                <div class="cell-sub">${esc(t('accountant'))}: ${c.accountant_id ? esc((window.I18N.lang === 'ar' && c.accountant_name_ar) || c.accountant_name) : '—'}</div>
+              </div>
+            </div>
           </td>
-          <td><div>${esc(c.email)}</div><div class="cell-sub">${esc(c.phone)}</div></td>
-          <td>${c.nfiles}</td>
-          <td>${esc(window.I18N.fmtSize(c.bytes))}</td>
-          <td class="cell-sub">${esc(window.I18N.fmtDate(c.last_upload))}</td>
-          <td><div class="row-actions">
-            <button class="iconbtn" data-act="folder" title="${esc(t('open_folder'))}">${UI.icon('eye')}</button>
-            ${has('chat') ? `<button class="iconbtn" data-act="chat" title="${esc(t('messages'))}">💬</button>` : ''}
-            ${has('manage_clients') ? `<button class="iconbtn" data-act="edit" title="${esc(t('edit'))}">${UI.icon('pencil')}</button>` : ''}
-            ${has('manage_clients') ? `<button class="iconbtn" data-act="reset" title="${esc(t('reset_password'))}">${UI.icon('key')}</button><button class="iconbtn danger" data-act="del" title="${esc(t('remove'))}">${UI.icon('trash')}</button>` : ''}
+          <td><div class="cl-mail">${esc(c.email)}</div><div class="cell-sub"><bdi>${esc(c.phone)}</bdi></div></td>
+          <td class="cl-num">${c.nfiles}</td>
+          <td class="cell-sub">${esc(window.I18N.fmtSize(c.bytes))}</td>
+          <td class="cell-sub"><span class="act-dot${c.last_upload && (Date.now() - new Date(c.last_upload)) < 7 * 864e5 ? ' on' : ''}"></span>${esc(window.I18N.fmtDate(c.last_upload))}</td>
+          <td><div class="row-actions cl-acts">
+            <button class="btn primary sm cl-open" data-act="folder">${UI.icon('eye')}<span>${esc(t('open_file'))}</span></button>
+            ${has('chat') ? `<button class="iconbtn cl-ib" data-act="chat" title="${esc(t('messages'))}">💬${unreadOf(c.id) ? `<i>${unreadOf(c.id)}</i>` : ''}</button>` : ''}
+            ${has('manage_clients') ? `<button class="iconbtn cl-ib" data-act="more" title="${esc(t('more_actions'))}">⋯</button>` : ''}
           </div></td>
         </tr>`).join('')}</tbody>`;
 
@@ -362,6 +415,7 @@
       const id = +b.closest('tr').dataset.id;
       const c = S.clients.find((x) => x.id === id);
       if (b.dataset.act === 'folder') openFolder(id);
+      if (b.dataset.act === 'more') clientMenu(b, c);
       if (b.dataset.act === 'chat') openConversation(c.id);
       if (b.dataset.act === 'edit') clientFormModal(c);
       if (b.dataset.act === 'reset') resetPw(c);

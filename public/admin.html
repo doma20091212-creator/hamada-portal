@@ -60,9 +60,6 @@
       <button class="navlink" data-tab="design" id="designNav" hidden><span class="ni">▦</span><span data-i18n="page_design">Page design</span></button>
       <button class="navlink" data-tab="settings" id="settingsNav"><span class="ni">✦</span><span data-i18n="portal_settings">Portal settings</span></button>
     </nav>
-    <div class="side-foot">
-      <button class="btn ghost light sm block" id="langBtn"><span id="langBtnText">العربية</span></button>
-    </div>
   </aside>
 
   <div class="main">
@@ -71,37 +68,46 @@
         <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg>
       </button>
       <div class="top-title">
+        <small class="top-section" id="pageSection"></small>
         <h1 id="pageTitle" data-i18n="clients">Clients</h1>
         <p class="muted" id="pageSub"></p>
       </div>
       <div class="top-actions">
-        <div class="live-status" aria-label="Live status"><span class="live-dot"></span><span data-i18n="live">Live</span></div><div class="who"><span class="avatar" id="whoAvatar">A</span><span id="whoName">Admin</span></div>
-        <button class="btn ghost sm" id="pwBtn" data-i18n="change_password">Change password</button>
-        <button class="btn ghost sm" id="logoutBtn" data-i18n="logout">Log out</button>
+        <div class="live-status" aria-label="Live status"><span class="live-dot"></span><span data-i18n="live">Live</span></div>
+        <button class="lang-pill light" id="langBtn" type="button" aria-label="Language"><span class="lp-ar">ع</span><span class="lp-en">EN</span><span id="langBtnText" hidden></span></button>
+        <div class="user-menu">
+          <button class="who user-btn light" id="userBtn" type="button" aria-haspopup="true" aria-expanded="false"><span class="avatar" id="whoAvatar">A</span><span id="whoName">Admin</span></button>
+          <div class="user-drop" id="userDrop" hidden>
+            <button type="button" id="pwBtn"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M14 3a7 7 0 0 1 0 14c-1.3 0-2.6-.4-3.6-1.1L7 19.3V22H4v-3h2.7l3.4-3.4A7 7 0 0 1 14 3Zm1.5 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg><span data-i18n="change_password">Change password</span></button>
+            <button type="button" id="logoutBtn" class="out"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M10 3h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-9v-2h9V5h-9V3Zm-.6 5.4L8 7l-5 5 5 5 1.4-1.4L6.8 13H15v-2H6.8l2.6-2.6Z"/></svg><span data-i18n="logout">Log out</span></button>
+          </div>
+        </div>
       </div>
     </header>
 
     <main class="content">
       <!-- stats -->
-      <section class="stats-row" id="statsRow">
-        <div class="stat"><div class="stat-k" data-i18n="clients">Clients</div><div class="stat-v" id="stClients">0</div></div>
-        <div class="stat"><div class="stat-k" data-i18n="documents">Documents</div><div class="stat-v" id="stFiles">0</div></div>
-        <div class="stat"><div class="stat-k" data-i18n="inbox">Inbox</div><div class="stat-v" id="stUnread">0</div></div>
-        <div class="stat"><div class="stat-k" data-i18n="storage_used">Storage used</div><div class="stat-v" id="stBytes">0</div></div>
+      <section class="stats-row cli-kpis" id="statsRow">
+        <div class="stat kpi"><div class="kpi-ic"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 2c-2.7 0-8 1.3-8 4v3h16v-3c0-2.7-5.3-4-8-4Zm8 0c-.3 0-.6 0-1 .1 1.2.9 2 2.1 2 3.9v3h7v-3c0-2.7-5.3-4-8-4Z"/></svg></div><div><div class="stat-v" id="stClients">0</div><div class="stat-k" data-i18n="clients">Clients</div></div></div>
+        <div class="stat kpi g"><div class="kpi-ic"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V7h3.5L13 3.5Z"/></svg></div><div><div class="stat-v" id="stFiles">0</div><div class="stat-k" data-i18n="documents">Documents</div></div></div>
+        <button class="stat kpi y" id="stInboxCard" type="button"><div class="kpi-ic"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M3 3h18a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 10v6h18v-6h-5a4 4 0 0 1-8 0H3Z"/></svg></div><div><div class="stat-v" id="stUnread">0</div><div class="stat-k" data-i18n="inbox">Inbox</div></div><span class="kpi-go" data-i18n="kpi_open">Open</span></button>
+        <div class="stat kpi p"><div class="kpi-ic"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 4h16v6H4V4Zm0 10h16v6H4v-6Zm3-8v2h2V6H7Zm0 10v2h2v-2H7Z"/></svg></div><div><div class="stat-v" id="stBytes">0</div><div class="stat-k" data-i18n="storage_used">Storage used</div></div></div>
       </section>
 
       <!-- clients tab -->
       <section class="tab" id="tab-clients">
-        <div class="segmented" id="clientViewSeg" role="tablist" hidden>
-          <button type="button" class="seg active" data-view="companies" role="tab" data-i18n="companies_view">Companies</button>
-          <button type="button" class="seg" data-view="portfolios" role="tab" data-i18n="portfolios_view">Multi-company accounts</button>
+        <div class="card cl-tools">
+          <div class="cl-row">
+            <div class="segmented" id="clientViewSeg" role="tablist" hidden>
+              <button type="button" class="seg active" data-view="companies" role="tab" data-i18n="companies_view">Companies</button>
+              <button type="button" class="seg" data-view="portfolios" role="tab" data-i18n="portfolios_view">Multi-company accounts</button>
+            </div>
+            <div class="search cl-search" id="clientSearchBox"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg><input id="clientSearch" class="input plain" data-i18n-ph="search_clients_full" placeholder="Search by name, phone or email…" autocomplete="off"></div>
+            <div class="toolbar-actions" id="clientActions"><button class="btn ghost" id="folderTemplateBtn" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5h6l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></svg><span data-i18n="ft_title">Standard folders</span></button><button class="btn-send sm" id="addClientBtn" type="button"><span class="plus">+</span><span data-i18n="new_client">New client</span></button></div>
+          </div>
+          <div class="cl-groups" id="clientGroupsRow"><small class="muted" data-i18n="group_filter_label">Central account:</small><div class="folder-chips" id="clientGroupChips"></div></div>
         </div>
         <div id="companiesPanel">
-        <div class="toolbar">
-          <div class="search"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg><input id="clientSearch" class="input plain" data-i18n-ph="search_clients" placeholder="Search clients…" autocomplete="off"></div>
-          <div class="toolbar-actions"><button class="btn ghost" id="folderTemplateBtn" data-i18n="ft_title" hidden>Standard folders</button><button class="btn primary" id="addClientBtn"><span class="plus">+</span><span data-i18n="new_client">New client</span></button></div>
-        </div>
-        <div class="folder-chips" id="clientGroupChips"></div>
         <div id="clientsSelectionBar" class="selection-bar" hidden></div><div class="card table-card"><table class="tbl" id="clientsTbl"></table><div class="empty" id="clientsEmpty" hidden></div></div>
         </div>
         <div id="portfoliosPanel" hidden>
