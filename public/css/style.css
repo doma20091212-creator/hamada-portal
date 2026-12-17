@@ -728,3 +728,14 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
 .combo-dd mark{background:#F3E6BE;color:inherit;border-radius:3px;padding:0 1px}
 .combo-dd small{color:var(--muted);white-space:nowrap}
 @media print{.combo-dd{display:none!important}}
+
+/* ═══ تقرير تواريخ الانتهاء: الطباعة بشكل تقرير المكتب ═══ */
+#expReport{display:none}
+.exp-kpis{grid-template-columns:repeat(4,1fr)}
+@media print{
+  #tab-expiry{page:frp;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #tab-expiry :is(.inc-print-head,.table-card){display:none!important}
+  #expReport{display:block;margin:0}
+  #expReport .fr-paper{box-shadow:none;max-width:none}
+  #expReport .fr-t tr{break-inside:avoid}
+}

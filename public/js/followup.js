@@ -164,6 +164,44 @@
     }));
   }
 
+  // نسخة الطباعة: تقرير بيتبعت للممول، بنفس شكل تقرير ملف الممول
+  const dmy = (iso) => (iso ? iso.split('-').reverse().join('/') : '—');
+  function expState(days) {
+    if (days < 0) return `<span class="fr-st no">منتهية منذ ${-days} يوم</span>`;
+    if (days === 0) return '<span class="fr-st no">تنتهي اليوم</span>';
+    if (days <= SOON_DAYS) return `<span class="fr-st soon">تنتهي خلال ${days} يوم</span>`;
+    return '<span class="fr-st ok">سارية</span>';
+  }
+  function expiryDoc() {
+    const official = $('expMode').value !== 'informal';
+    const today = Kit.today();
+    const rows = expiries.slice().sort((a, b) => a.days_left - b.days_left);
+    const byClient = new Map();
+    for (const r of rows) { if (!byClient.has(r.client_id)) byClient.set(r.client_id, []); byClient.get(r.client_id).push(r); }
+    const list = [...byClient.values()];
+    const one = list.length === 1 ? list[0][0] : null;
+    const group = $('expGroup').value;
+    const to = one ? esc(name(one)) : group ? esc(chosen($('expGroup'))) : 'السادة الممولين';
+    const sub = one ? (one.group_name ? `الحساب المركزي: ${esc(one.group_name)}` : '') : `${list.length} ${list.length > 10 ? 'ممول' : 'ممولين'}`;
+    const n = (f) => rows.filter(f).length;
+    const expired = n((r) => r.days_left <= 0), soon = n((r) => r.days_left > 0 && r.days_left <= SOON_DAYS);
+    const kpi = (v, label, cls = '') => `<div class="fr-kpi ${cls}"><b>${v}</b><span>${label}</span></div>`;
+    const tbl = (rs) => `<table class="fr-t"><thead><tr><th>م</th><th>المستند</th><th>تاريخ الانتهاء</th><th>الحالة</th><th>ملاحظات</th></tr></thead><tbody>${
+      rs.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.doc_name)}</b></td><td class="fr-nw">${dmy(r.expires_on)}</td><td>${expState(r.days_left)}</td><td>${esc(r.notes || '')}</td></tr>`).join('')}</tbody></table>`;
+    const body = !rows.length ? '<p class="fr-empty">لا توجد مستندات مسجلة.</p>'
+      : one ? `<div class="fr-sec"><h4>المستندات وتواريخ انتهائها</h4>${tbl(list[0])}</div>`
+        : list.map((rs) => `<div class="fr-sec"><h4>${esc(name(rs[0]))}${rs[0].group_name ? ` <span class="fr-mu">— ${esc(rs[0].group_name)}</span>` : ''}</h4>${tbl(rs)}</div>`).join('');
+    const ref = `EX-${today.replace(/-/g, '')}-${one ? one.client_id : 'L' + rows.length}`;
+    $('expReport').innerHTML = `<div class="fr-paper ${official ? '' : 'informal'}">${window.FileReport.letterhead(official, ref, today)}<div class="fr-body">
+      <div class="fr-title"><div><h2>تقرير تواريخ انتهاء المستندات</h2><small>DOCUMENT EXPIRY REPORT</small></div><div class="meta">${official ? '' : `تاريخ الإصدار: ${dmy(today)}`}</div></div>
+      <div class="fr-who"><div><div class="lab">مقدَّم إلى السادة</div><div class="nm">${to}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>
+      <div class="fr-kpis exp-kpis">${kpi(rows.length, 'إجمالي المستندات')}${kpi(expired, 'منتهية', expired ? 'r' : 'g')}${kpi(soon, `تنتهي خلال ${SOON_DAYS} يوم`, soon ? 'y' : '')}${kpi(rows.length - expired - soon, 'سارية', 'g')}</div>
+      ${body}
+      ${expired + soon ? '<div class="fr-notes"><b>برجاء:</b> المبادرة بتجديد المستندات المنتهية أو التي قاربت على الانتهاء، وموافاتنا بصورة من المستند بعد التجديد لتحديث ملفكم لدينا.</div>' : '<div class="fr-notes fr-good">✓ جميع المستندات سارية.</div>'}
+      ${official ? '<div class="fr-sign"><div>إعداد</div><div>مراجعة</div><div>اعتماد</div></div>' : ''}
+      <div class="fr-foot"><span>${official ? 'هذا التقرير سري ومُعد لاستخدام الممول فقط' : ''}</span><span>${dmy(today)}</span></div></div></div>`;
+  }
+
   async function reloadExpiries() { await loadExpiries(); refreshBadge(); }
 
   function renew(r) {
@@ -196,7 +234,7 @@
     if (!expBound) {
       expBound = true;
       $('expFilter').onsubmit = (e) => { e.preventDefault(); loadExpiries(); };
-      $('expPrint').onclick = () => window.print();
+      $('expPrint').onclick = () => { expiryDoc(); window.print(); };
       $('expForm').onsubmit = async (e) => {
         e.preventDefault();
         try {

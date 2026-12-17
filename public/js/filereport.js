@@ -66,14 +66,17 @@
     <div class="fr-kpi ${x.expiring ? 'y' : ''}"><b>${num(x.expiring)}</b><span>منتهية أو تنتهي قريبًا</span></div></div>`;
   const meter = (label, v) => `<div class="fr-meter"><div class="lab">${label}</div><div class="v">${v}%</div><div class="fr-bar"><i style="width:${v}%"></i></div></div>`;
 
+  // ترويسة المكتب، مشتركة مع تقرير تواريخ الانتهاء
+  const letterhead = (official, ref, today) => (official ? `<img class="fr-wm" src="/assets/logo.png" alt="">
+      <div class="fr-head"><div class="fr-ring"><img src="/assets/logo-white.png" alt=""></div><div><div class="t1">Hamada Ahmed Ali</div><div class="t2">ACCOUNTING · AUDITING · TAXATION</div><div class="t3">مكتب حمادة أحمد علي — محاسبون ومراجعون</div></div>
+        <div class="ref">رقم التقرير: <bdi>${ref}</bdi><br>تاريخ الإصدار: ${day(today)}</div></div>
+      <div class="fr-micro">${'HAMADA AHMED ALI · ACCOUNTING · AUDITING · TAXATION · '.repeat(6)}</div>` : '<div class="fr-plain"></div>');
+
   function documentHtml(d, official) {
     const current = Number(d.today.slice(0, 4));
     const group = d.group !== null, list = d.clients;
     const ref = `FR-${d.today.replace(/-/g, '')}-${group ? 'G' + list.length : list[0].id}`;
-    const head = official ? `<img class="fr-wm" src="/assets/logo.png" alt="">
-      <div class="fr-head"><div class="fr-ring"><img src="/assets/logo-white.png" alt=""></div><div><div class="t1">Hamada Ahmed Ali</div><div class="t2">ACCOUNTING · AUDITING · TAXATION</div><div class="t3">مكتب حمادة أحمد علي — محاسبون ومراجعون</div></div>
-        <div class="ref">رقم التقرير: <bdi>${ref}</bdi><br>تاريخ الإصدار: ${day(d.today)}</div></div>
-      <div class="fr-micro">${'HAMADA AHMED ALI · ACCOUNTING · AUDITING · TAXATION · '.repeat(6)}</div>` : '<div class="fr-plain"></div>';
+    const head = letterhead(official, ref, d.today);
     const title = group ? ['تقرير ملفات الحساب المركزي', 'GROUP FILES STATUS REPORT'] : ['تقرير ملف الممول', 'CLIENT FILE STATUS REPORT'];
     const total = (k) => list.reduce((s, c) => s + c.totals[k], 0);
     const avg = Math.round(list.reduce((s, c) => s + c.totals.complete, 0) / list.length);
@@ -122,5 +125,5 @@
     }
   }
 
-  window.FileReport = { show };
+  window.FileReport = { show, letterhead };
 })();

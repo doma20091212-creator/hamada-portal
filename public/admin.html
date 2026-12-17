@@ -282,11 +282,13 @@
             <label class="field"><span data-i18n="central_account">Central account</span><select class="input" id="expGroup"></select></label>
             <label class="field"><span data-i18n="taxpayer_name">Taxpayer name</span><input class="input" id="expName" list="incNames" maxlength="120" autocomplete="off"></label>
             <label class="field"><span data-i18n="status">Status</span><select class="input" id="expState"></select></label>
+            <label class="field"><span data-i18n="fr_mode">Report type</span><select class="input" id="expMode"><option value="official" data-i18n="fr_official">Official — office details, logo and signatures</option><option value="informal" data-i18n="fr_informal">Informal — no office details</option></select></label>
           </div>
           <div class="toolbar-actions"><button class="btn primary" type="submit" data-i18n="show_report">Show report</button><button class="btn ghost" type="button" id="expPrint" data-i18n="print_report">Print / PDF</button></div>
         </form>
         <div class="inc-print-head"><h2 id="expPrintTitle"></h2><p id="expPrintSub"></p></div>
         <div class="card table-card inc-scroll"><table class="tbl" id="expTbl"></table><div class="empty" id="expEmpty" hidden></div></div>
+        <div id="expReport"></div>
       </section>
 
       <section class="tab" id="tab-admins" hidden>
