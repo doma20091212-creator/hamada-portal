@@ -731,41 +731,58 @@
 
   function renderFolderModal() {
     const { client, files, folders } = S.folderView;
+    const initials = String(cname(client) || '?').replace(/[-_]/g, ' ').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
     const html = `
-      <div class="modal-head">
-        <div>
-          <h2>${UI.icon('folder')} ${esc(cname(client))}</h2>
-          <p class="sub">${esc(client.email)} · ${esc(client.phone)}</p>
-        </div>
+      <div class="fm-head">
+        <span class="fm-av">${esc(initials)}</span>
+        <div class="fm-who"><h2>${esc(cname(client))}</h2><p class="sub">${esc(client.email)} · <bdi>${esc(client.phone)}</bdi></p></div>
         <button class="iconbtn" id="fmX">${UI.icon('x')}</button>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button class="btn ghost sm" id="fmFolderUploadBtn">${UI.icon('folder')} ${esc(t('upload_folder'))}</button><input type="file" id="fmFolderInput" webkitdirectory directory multiple hidden><span class="muted" style="font-size:12px">${esc(t('folder_upload_hint'))}</span></div>
-      <div class="dropzone" id="fmDrop" tabindex="0">
-        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 3 6.5 8.5 7.9 9.9 11 6.8V16h2V6.8l3.1 3.1 1.4-1.4L12 3ZM5 18v3h14v-3h-2v1H7v-1H5Z"/></svg>
-        <p class="dz-big">${esc(t('upload_here'))}</p>
-        <p class="muted">${esc(t('upload_hint'))}</p>
-        <input type="file" id="fmInput" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.txt,.rtf,.odt,.ods,.ppt,.pptx,.zip,.rar,.7z,.jpg,.jpeg,.png,.webp,.gif,.heic,.tif,.tiff">
+      <div class="fm-tools">
+        <button class="btn-send sm" id="fmOpenUpload" type="button">${UI.icon('upload')}<span>${esc(t('upload_files_btn'))}</span></button>
+        ${has('manage_folders')?`<button class="btn ghost" id="manageFoldersBtn">${UI.icon('folder')} ${esc(t('folders'))}</button>`:''}
+        ${(has('manage_clients') || has('manage_folders'))?`<button class="btn ghost" id="clientFolderAccessBtn">${UI.icon('eye')} ${esc(t('client_folder_visibility'))}</button>`:''}
+        <div class="search fm-search"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg><input id="fmSearch" class="input plain" data-i18n-ph="search_client_files" placeholder="${esc(t('search_client_files'))}" autocomplete="off" value="${esc(S.folderQ)}"></div>
       </div>
-      <ul class="pendlist" id="fmPend"></ul>
-      <div class="grid2" style="align-items:end">
-        <label class="field"><span>${esc(t('destination_folder'))}</span><select class="input" id="fmFolderId"><option value="">${esc(t('root'))}</option>${(S.folderView.folderTree||[]).map(f=>`<option value="${f.id}">${esc(f.folder_path)} · ${Number(f.file_count)||0} ${esc(t('files_count'))}</option>`).join('')}</select></label>
-        <button class="btn primary" id="fmUpload" style="margin-block-end:.95rem" disabled>${UI.icon('upload')} ${esc(t('upload'))}</button>
-      </div>
-      <div class="nm-box" id="fmNaming" hidden>
-        <label class="check"><input type="checkbox" id="nmUse" checked> ${esc(t('nm_use'))}</label>
-        <div class="grid2" id="nmParts"><label class="field"><span>${esc(t('nm_doc'))}</span><input class="input" id="nmDoc" maxlength="80"></label><label class="field"><span>${esc(t('nm_period'))}</span><input class="input" id="nmPeriod" maxlength="20" placeholder="11-2026"></label></div>
-        <p class="muted" id="nmPreview"></p>
-      </div>
-      ${has('manage_folders')?`<button class="btn ghost sm" id="manageFoldersBtn" style="margin-bottom:10px">${esc(t('folders'))}</button>`:''}
-      ${(has('manage_clients') || has('manage_folders'))?`<button class="btn ghost sm" id="clientFolderAccessBtn" style="margin:0 0 10px 6px">${esc(t('client_folder_visibility'))}</button>`:''}
-      <div class="search" style="margin-bottom:10px"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg><input id="fmSearch" class="input plain" data-i18n-ph="search_client_files" placeholder="${esc(t('search_client_files'))}" autocomplete="off" value="${esc(S.folderQ)}"></div>
-      <div id="fmChips" style="margin-block:4px 8px"></div>
-      <div id="fmBrowser" class="filelist" style="margin-block:8px 10px"></div>
+      <nav class="crumbs" id="fmChips"></nav>
       <div id="folderSelectionBar" class="selection-bar" hidden></div>
-      <table class="tbl" id="fmTbl"></table>
-      <div class="empty" id="fmEmpty" hidden><div class="big"><svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M3 5h6l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 4v10h18V9H3Z"/></svg></div>${esc(t('no_files_client'))}</div>`;
+      <div id="fmBrowser" class="fold-grid"></div>
+      <div class="files-sub" id="fmFilesHead" hidden><h3>${esc(t('files_here'))}</h3></div>
+      <table class="tbl fm-tbl" id="fmTbl"></table>
+      <div class="empty" id="fmEmpty" hidden><div class="big"><svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M3 5h6l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 4v10h18V9H3Z"/></svg></div>${esc(t('no_files_client'))}</div>
+
+      <div class="fm-sheet-wrap" id="fmSheet" hidden>
+        <div class="fm-sheet" role="dialog" aria-modal="true">
+          <div class="fm-sheet-head"><h3>${UI.icon('upload')} ${esc(t('upload_files_btn'))} — ${esc(cname(client))}</h3><button class="iconbtn" id="fmSheetX" type="button">${UI.icon('x')}</button></div>
+          <label class="field"><span>${esc(t('destination_folder'))}</span><select class="input" id="fmFolderId"><option value="">${esc(t('root'))}</option>${(S.folderView.folderTree||[]).map(f=>`<option value="${f.id}">${esc(f.folder_path)} · ${Number(f.file_count)||0} ${esc(t('files_count'))}</option>`).join('')}</select></label>
+          <div class="dropzone" id="fmDrop" tabindex="0">
+            <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 3 6.5 8.5 7.9 9.9 11 6.8V16h2V6.8l3.1 3.1 1.4-1.4L12 3ZM5 18v3h14v-3h-2v1H7v-1H5Z"/></svg>
+            <p class="dz-big">${esc(t('upload_here'))}</p>
+            <p class="muted">${esc(t('upload_hint'))}</p>
+            <input type="file" id="fmInput" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.txt,.rtf,.odt,.ods,.ppt,.pptx,.zip,.rar,.7z,.jpg,.jpeg,.png,.webp,.gif,.heic,.tif,.tiff">
+          </div>
+          <ul class="pendlist" id="fmPend"></ul>
+          <div class="nm-box" id="fmNaming" hidden>
+            <label class="check"><input type="checkbox" id="nmUse" checked> ${esc(t('nm_use'))}</label>
+            <div class="grid2" id="nmParts"><label class="field"><span>${esc(t('nm_doc'))}</span><input class="input" id="nmDoc" maxlength="80"></label><label class="field"><span>${esc(t('nm_period'))}</span><input class="input" id="nmPeriod" maxlength="20" placeholder="11-2026"></label></div>
+            <p class="muted" id="nmPreview"></p>
+          </div>
+          <div class="fm-sheet-foot">
+            <button class="btn ghost" id="fmFolderUploadBtn" type="button" title="${esc(t('folder_upload_hint'))}">${UI.icon('folder')} ${esc(t('upload_folder'))}</button><input type="file" id="fmFolderInput" webkitdirectory directory multiple hidden>
+            <button class="btn primary" id="fmUpload" disabled>${UI.icon('upload')} ${esc(t('upload'))}</button>
+          </div>
+        </div>
+      </div>`;
     const entry = UI.openModal(html, { wide: true });
+    entry.box.classList.add('fm-modal');
     entry.box.querySelector('#fmX').onclick = () => UI.closeModal();
+    // نافذة الرفع: بتفتح على الفولدر المفتوح حاليًا
+    const sheet = entry.box.querySelector('#fmSheet');
+    const openSheet = () => { const sel = entry.box.querySelector('#fmFolderId'); if (S.folderFilter && sel.querySelector(`option[value="${S.folderFilter}"]`)) { sel.value = S.folderFilter; suggestNaming(); } sheet.hidden = false; };
+    const closeSheet = () => { sheet.hidden = true; };
+    const ob = entry.box.querySelector('#fmOpenUpload'); if (ob) ob.onclick = openSheet;
+    entry.box.querySelector('#fmSheetX').onclick = closeSheet;
+    sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
     let prepFrom = Date.now(); // the work report counts the time from here to pressing upload
 
     let fmSearchDebounce;
@@ -782,7 +799,7 @@
 
     const folderBtn=entry.box.querySelector('#fmFolderUploadBtn'), folderInput=entry.box.querySelector('#fmFolderInput');
     folderBtn.onclick=()=>folderInput.click();
-    folderInput.onchange=async()=>{const picked=[...(folderInput.files||[])];if(!picked.length)return;const baseParent=document.getElementById('fmFolderId').value||'';let done=0;folderBtn.disabled=true;const prepShare=(Date.now()-prepFrom)/picked.length;prepFrom=Date.now();try{for(const f of picked){const fd=new FormData();fd.append('prep_ms',String(Math.round(prepShare)));fd.append('file',f,f.name);fd.append('relative_path',f.webkitRelativePath||f.name);if(baseParent)fd.append('parent_id',baseParent);await UI.api(`/admin/clients/${client.id}/folder-upload`,{method:'POST',body:fd,loadingMessage:`${t('uploading')} ${done+1}/${picked.length}`});done++;}UI.toast(`${done} ${t('uploaded_n')}`,'ok');const d=await UI.api('/admin/client-folders/'+client.id);S.folderView=d;renderFolderTable();await Promise.all([loadStats(),loadClients()]);renderClients();}catch(e){UI.errToast(e);}finally{folderBtn.disabled=false;folderInput.value='';}};
+    folderInput.onchange=async()=>{const picked=[...(folderInput.files||[])];if(!picked.length)return;const baseParent=document.getElementById('fmFolderId').value||'';let done=0;folderBtn.disabled=true;const prepShare=(Date.now()-prepFrom)/picked.length;prepFrom=Date.now();try{for(const f of picked){const fd=new FormData();fd.append('prep_ms',String(Math.round(prepShare)));fd.append('file',f,f.name);fd.append('relative_path',f.webkitRelativePath||f.name);if(baseParent)fd.append('parent_id',baseParent);await UI.api(`/admin/clients/${client.id}/folder-upload`,{method:'POST',body:fd,loadingMessage:`${t('uploading')} ${done+1}/${picked.length}`});done++;}UI.toast(`${done} ${t('uploaded_n')}`,'ok');closeSheet();const d=await UI.api('/admin/client-folders/'+client.id);S.folderView=d;renderFolderTable();await Promise.all([loadStats(),loadClients()]);renderClients();}catch(e){UI.errToast(e);}finally{folderBtn.disabled=false;folderInput.value='';}};
     function renderPending() {
       const ul = document.getElementById('fmPend');
       ul.innerHTML = S.pending.map((f, i) => `<li><span>${UI.icon('file')}</span><span class="nm">${esc(f.name)}</span><span class="muted">${window.I18N.fmtSize(f.size)}</span><button class="rm" data-i="${i}">✕</button></li>`).join('');
@@ -823,6 +840,7 @@
       try {
         const r = await UI.api(`/admin/clients/${client.id}/files`, { method: 'POST', body: fd, loadingMessage: t('uploading') });
         UI.toast(`${r.saved} ${t('uploaded_n')}`, 'ok');
+        closeSheet();
         prepFrom = Date.now();
         S.pending = [];
         document.getElementById('fmPend').innerHTML = '';
@@ -949,29 +967,32 @@
     const crumbs = [];
     let cursor = current;
     while (cursor) { crumbs.unshift(cursor); cursor = cursor.parent_id ? byId.get(Number(cursor.parent_id)) : null; }
-    chips.innerHTML = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-      <button class="fchip ${!currentId?'active':''}" data-nav-folder="">${UI.icon('folder')} ${esc(t('all'))}</button>
-      ${crumbs.map((c,i)=>`<span class="muted">/</span><button class="fchip ${i===crumbs.length-1?'active':''}" data-nav-folder="${c.id}">${esc(c.name)}</button>`).join('')}
-    </div>`;
-    chips.querySelectorAll('[data-nav-folder]').forEach(b=>b.onclick=()=>{ S.folderFilter=b.dataset.navFolder; renderFolderTable(); });
+    chips.innerHTML = [`<button type="button" class="crumb${!currentId && !searching ? ' on' : ''}" data-nav-folder="">${esc(t('all'))}</button>`]
+      .concat(crumbs.map((c, i) => `<span class="crumb-sep">/</span><button type="button" class="crumb${i === crumbs.length - 1 && !searching ? ' on' : ''}" data-nav-folder="${c.id}">${esc(c.name)}</button>`))
+      .concat(searching ? [`<span class="crumb-sep">/</span><span class="crumb on">${esc(t('search_results'))}</span>`] : []).join('');
+    chips.querySelectorAll('[data-nav-folder]').forEach(b=>b.onclick=()=>{ S.folderFilter=b.dataset.navFolder; S.folderQ=''; const sq=document.getElementById('fmSearch'); if(sq) sq.value=''; renderFolderTable(); });
 
-    const rows = direct.map(f => `
-      <div class="frow selectable-row" style="cursor:default">
-        <input type="checkbox" class="folder-select" data-folder-select="${f.id}" ${S.selectedFolders.has(f.id)?'checked':''}>
-        <button type="button" class="frow-open" data-open-admin-folder="${f.id}" style="flex:1;text-align:start;border:0;background:transparent;cursor:pointer;padding:0;display:flex;align-items:center;gap:10px">
-          <span>${UI.icon('folder')}</span><span style="flex:1"><b>${esc(f.name)}</b><div class="f-meta"><span class="tag blue">${esc(t('folder_type'))}</span>${officeOnly(f)?` <span class="tag gray">🔒 ${esc(t('staff_only'))}</span>`:''} · ${Number(f.file_count)||0} ${esc(t('files_count'))}</div></span><span class="btn ghost sm">${UI.icon('eye')}</span>
-        </button><a class="btn ghost sm" href="/api/admin/folders/${f.id}/download" download title="${esc(t('download'))}">${UI.icon('download')}</a>
-      </div>`).join('');
-    browser.innerHTML = `${rows ? `<div class="selection-inline"><label><input type="checkbox" id="selectAllFolders"> ${esc(t('select_all'))}</label></div>` : ''}${rows}`;
-    const selectAllFolders=document.getElementById('selectAllFolders'); if(selectAllFolders){const ids=direct.map(f=>f.id);selectAllFolders.checked=ids.length>0&&ids.every(id=>S.selectedFolders.has(id));selectAllFolders.indeterminate=ids.some(id=>S.selectedFolders.has(id))&&!selectAllFolders.checked;selectAllFolders.onchange=()=>{ids.forEach(id=>selectAllFolders.checked?S.selectedFolders.add(id):S.selectedFolders.delete(id));renderFolderTable();};}
-    browser.querySelectorAll('.folder-select').forEach(cb=>cb.onchange=()=>{const id=Number(cb.dataset.folderSelect);cb.checked?S.selectedFolders.add(id):S.selectedFolders.delete(id);renderFolderTable();});
-    browser.querySelectorAll('[data-open-admin-folder]').forEach(b=>b.onclick=()=>{ S.folderFilter=String(b.dataset.openAdminFolder); renderFolderTable(); });
-    browser.hidden = !rows;
+    // Files inside a folder and everything under it.
+    const deep = (id) => { const ids = new Set([Number(id)]); let grew = true; while (grew) { grew = false; for (const n of nodes) if (n.parent_id != null && ids.has(Number(n.parent_id)) && !ids.has(Number(n.id))) { ids.add(Number(n.id)); grew = true; } } return files.filter((x) => x.folder_id != null && ids.has(Number(x.folder_id))).length; };
+    const shownFolders = searching ? nodes.filter((f) => UI.searchMatch([f.name], S.folderQ)) : direct;
+    browser.innerHTML = shownFolders.map((f) => { const n = deep(f.id), sel = S.selectedFolders.has(f.id); return `
+      <div class="fold-card${sel ? ' sel' : ''}" data-open-admin-folder="${f.id}" role="button" tabindex="0" title="${esc(searching ? f.folder_path || f.name : f.name)}">
+        <input type="checkbox" class="fold-check folder-select" data-folder-select="${f.id}" ${sel ? 'checked' : ''}>
+        <div class="fold-ic">${UI.icon('folder')}</div>
+        <div class="fold-main"><b>${esc(f.name)}</b><small>${n ? `${n} ${esc(t('folder_files'))}` : esc(t('folder_empty'))}${officeOnly(f) ? ` · 🔒 ${esc(t('staff_only'))}` : ''}</small></div>
+        <a class="fold-dl" href="/api/admin/folders/${f.id}/download" download title="${esc(t('download'))}">${UI.icon('download')}</a>
+      </div>`; }).join('');
+    browser.querySelectorAll('.folder-select').forEach(cb=>{ cb.onclick=(e)=>e.stopPropagation(); cb.onchange=()=>{const id=Number(cb.dataset.folderSelect);cb.checked?S.selectedFolders.add(id):S.selectedFolders.delete(id);renderFolderTable();}; });
+    browser.querySelectorAll('.fold-dl').forEach(a=>a.onclick=(e)=>e.stopPropagation());
+    browser.querySelectorAll('[data-open-admin-folder]').forEach(b=>{ const go=()=>{ S.folderFilter=String(b.dataset.openAdminFolder); S.folderQ=''; const sq=document.getElementById('fmSearch'); if(sq) sq.value=''; renderFolderTable(); }; b.onclick=go; b.onkeydown=(e)=>{ if(e.key==='Enter') go(); }; });
+    browser.hidden = !shownFolders.length;
+    browser.closest('.modal').classList.toggle('selecting', S.selectedFolders.size > 0);
+    document.getElementById('fmFilesHead').hidden = !directFiles.length;
 
     // Only show files directly inside the current folder. Nested folders are never
     // flattened into the parent or shown beside their parent.
     document.getElementById('fmTbl').innerHTML = fileTableHTML(directFiles, { showClient: false, selectable: true });
-    document.getElementById('fmEmpty').hidden = directFiles.length > 0 || direct.length > 0;
+    document.getElementById('fmEmpty').hidden = directFiles.length > 0 || shownFolders.length > 0;
     wireFolderActions();
     wireFileSelection(document.getElementById('fmTbl')); renderFolderSelectionBar();
   }

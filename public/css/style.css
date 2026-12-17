@@ -1001,3 +1001,26 @@ body.no-scroll{overflow:hidden}
 @media (max-width:1100px){.pd-editor{grid-template-columns:1fr}.pd-side{position:static;max-height:none}.pd-navitem{grid-template-columns:auto 1fr auto}.pd-navitem .input{grid-column:2/-1}}
 /* The menu scrolls inside the sidebar once it is taller than the screen. */
 .side-nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+
+/* ═══ تفاصيل الممول في لوحة المكتب («فتح الملف») بنفس ستايل صفحة العميل ═══ */
+.modal.fm-modal{max-width:min(1240px,96vw);padding:22px 26px}
+.fm-head{display:flex;align-items:center;gap:14px;padding-block-end:14px;margin-block-end:14px;border-bottom:1px solid var(--line-soft)}
+.fm-av{width:52px;height:52px;border-radius:14px;background:linear-gradient(160deg,var(--navy-line),var(--navy-ink));color:var(--gold-soft);display:grid;place-items:center;font-weight:800;font-size:16px;flex:none}
+.fm-who{flex:1;min-width:0}.fm-who h2{font-size:20px;color:var(--navy-ink)}.fm-who .sub{color:var(--muted);font-size:13px}
+.fm-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-block-end:12px}
+.fm-tools .btn{height:42px;font-weight:700}
+.fm-tools .fm-search{flex:1 1 280px;margin-inline-start:auto;height:42px}
+.btn-send.sm{padding:0 18px;height:42px;font-size:14px;border-radius:10px}
+.fm-modal .fold-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.fm-modal.selecting .fold-check{opacity:1}
+.fm-modal .files-sub{margin-block-start:4px}
+.fm-tbl{margin-block-start:4px}
+.fm-tbl tbody tr:hover td{background:#FBF8EF}
+.fm-sheet-wrap{position:fixed;inset:0;z-index:150;background:rgba(8,17,35,.45);display:grid;place-items:center;padding:20px;animation:fadeIn .15s ease}
+.fm-sheet{background:#fff;border-radius:16px;width:min(620px,100%);max-height:90vh;overflow:auto;padding:20px 22px;box-shadow:0 30px 70px -24px rgba(6,16,32,.55);animation:modalIn .2s cubic-bezier(.2,.8,.2,1) both}
+.fm-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-block-end:12px}
+.fm-sheet-head h3{font-size:17px;color:var(--navy-ink);display:flex;align-items:center;gap:8px}
+.fm-sheet-foot{display:flex;justify-content:space-between;gap:10px;margin-block-start:12px}
+.fm-sheet-foot .btn{height:42px;font-weight:700}
+@media (max-width:720px){.fm-tools .fm-search{flex-basis:100%}.modal.fm-modal{padding:16px}}
+.fm-sheet-head h3,.fm-modal .files-sub h3{text-transform:none;letter-spacing:0}
