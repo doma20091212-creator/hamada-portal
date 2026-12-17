@@ -732,6 +732,7 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
 /* ═══ تقرير تواريخ الانتهاء: الطباعة بشكل تقرير المكتب ═══ */
 #expReport{display:none}
 .exp-kpis{grid-template-columns:repeat(4,1fr)}
+.exp-t{table-layout:fixed}.exp-t th:nth-child(1){width:6%}.exp-t th:nth-child(2){width:30%}.exp-t th:nth-child(3){width:16%}.exp-t th:nth-child(4){width:20%}
 @media print{
   #tab-expiry{page:frp;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #tab-expiry :is(.inc-print-head,.table-card){display:none!important}

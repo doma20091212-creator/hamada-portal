@@ -182,15 +182,15 @@
     const one = list.length === 1 ? list[0][0] : null;
     const group = $('expGroup').value;
     const to = one ? esc(name(one)) : group ? esc(chosen($('expGroup'))) : 'السادة الممولين';
-    const sub = one ? (one.group_name ? `الحساب المركزي: ${esc(one.group_name)}` : '') : `${list.length} ${list.length > 10 ? 'ممول' : 'ممولين'}`;
+    const sub = one ? (one.group_name ? `الحساب المركزي: ${esc(one.group_name)}` : '') : group ? `${list.length} ${list.length > 10 ? 'شركة' : 'شركات'} تابعة` : `${list.length} ${list.length > 10 ? 'ممول' : 'ممولين'}`;
     const n = (f) => rows.filter(f).length;
     const expired = n((r) => r.days_left <= 0), soon = n((r) => r.days_left > 0 && r.days_left <= SOON_DAYS);
     const kpi = (v, label, cls = '') => `<div class="fr-kpi ${cls}"><b>${v}</b><span>${label}</span></div>`;
-    const tbl = (rs) => `<table class="fr-t"><thead><tr><th>م</th><th>المستند</th><th>تاريخ الانتهاء</th><th>الحالة</th><th>ملاحظات</th></tr></thead><tbody>${
+    const tbl = (rs) => `<table class="fr-t exp-t"><thead><tr><th>م</th><th>المستند</th><th>تاريخ الانتهاء</th><th>الحالة</th><th>ملاحظات</th></tr></thead><tbody>${
       rs.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.doc_name)}</b></td><td class="fr-nw">${dmy(r.expires_on)}</td><td>${expState(r.days_left)}</td><td>${esc(r.notes || '')}</td></tr>`).join('')}</tbody></table>`;
     const body = !rows.length ? '<p class="fr-empty">لا توجد مستندات مسجلة.</p>'
       : one ? `<div class="fr-sec"><h4>المستندات وتواريخ انتهائها</h4>${tbl(list[0])}</div>`
-        : list.map((rs) => `<div class="fr-sec"><h4>${esc(name(rs[0]))}${rs[0].group_name ? ` <span class="fr-mu">— ${esc(rs[0].group_name)}</span>` : ''}</h4>${tbl(rs)}</div>`).join('');
+        : list.map((rs, i) => `<div class="fr-sec"><h4>${i + 1}) ${esc(name(rs[0]))}${!group && rs[0].group_name ? ` <span class="fr-mu">— ${esc(rs[0].group_name)}</span>` : ''}</h4>${tbl(rs)}</div>`).join('');
     const ref = `EX-${today.replace(/-/g, '')}-${one ? one.client_id : 'L' + rows.length}`;
     $('expReport').innerHTML = `<div class="fr-paper ${official ? '' : 'informal'}">${window.FileReport.letterhead(official, ref, today)}<div class="fr-body">
       <div class="fr-title"><div><h2>تقرير تواريخ انتهاء المستندات</h2><small>DOCUMENT EXPIRY REPORT</small></div><div class="meta">${official ? '' : `تاريخ الإصدار: ${dmy(today)}`}</div></div>
