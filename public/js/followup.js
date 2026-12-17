@@ -223,6 +223,60 @@
     };
   }
 
+  // إضافة كل مستندات الممول مرة واحدة: سطر لكل مستند معتاد، واللي له تاريخ بس هو اللي بيتحفظ
+  function bulkAdd() {
+    const docs = t('exp_doc_list').split('|');
+    const row = (doc = '', fixed = true) => `<div class="exp-bulk-row" data-doc="${esc(doc)}">
+      ${fixed ? `<div class="exp-bulk-name"><b>${esc(doc)}</b><small data-x="was"></small></div>` : `<input class="input" data-x="name" list="expDocs" maxlength="120" placeholder="${esc(t('exp_doc'))}">`}
+      <input class="input" data-x="date" type="date" aria-label="${esc(t('exp_date'))}">
+      <input class="input" data-x="notes" maxlength="300" placeholder="${esc(t('incoming_notes'))}"></div>`;
+    const { box } = UI.openModal(`<h2>${esc(t('exp_bulk'))}</h2><p class="sub">${esc(t('exp_bulk_hint'))}</p><form>
+      <label class="field"><span>${esc(t('taxpayer_name'))}</span><select class="input" data-x="client" required>${clientOptions(Number($('expClient').value))}</select></label>
+      <div class="exp-bulk-head"><span>${esc(t('exp_doc'))}</span><span>${esc(t('exp_date'))}</span><span>${esc(t('incoming_notes'))}</span></div>
+      <div class="exp-bulk-list">${docs.map((d) => row(d)).join('')}</div>
+      <button type="button" class="btn ghost sm" data-x="more">+ ${esc(t('exp_bulk_more'))}</button>
+      <div class="modal-foot"><button type="button" class="btn ghost" data-x="no">${esc(t('cancel'))}</button><button class="btn primary">${esc(t('incoming_save'))}</button></div></form>`, { wide: true });
+    const x = (n) => box.querySelector(`[data-x=${n}]`);
+    const list = box.querySelector('.exp-bulk-list');
+    x('no').onclick = () => UI.closeModal();
+    x('more').onclick = () => { list.insertAdjacentHTML('beforeend', row('', false)); list.lastElementChild.querySelector('input').focus(); };
+    // لما يتختار الممول: نملا التواريخ المسجلة له قبل كده
+    const fill = async () => {
+      list.querySelectorAll('.exp-bulk-row').forEach((r) => { if (!r.dataset.doc) return r.remove(); r.querySelector('[data-x=date]').value = r.querySelector('[data-x=notes]').value = ''; r.querySelector('[data-x=was]').textContent = ''; });
+      const id = Number(x('client').value);
+      if (!id) return;
+      let rows;
+      try { rows = (await UI.api('/admin/expiries?' + new URLSearchParams({ client: id }))).expiries; } catch (e) { return UI.errToast(e); }
+      if (Number(x('client').value) !== id) return;
+      const key = (s) => s.trim().toLowerCase();
+      for (const e of rows) {
+        let r = [...list.children].find((el) => el.dataset.doc && key(el.dataset.doc) === key(e.doc_name));
+        if (!r) { list.insertAdjacentHTML('beforeend', row('', false)); r = list.lastElementChild; r.querySelector('[data-x=name]').value = e.doc_name; }
+        r.querySelector('[data-x=date]').value = e.expires_on;
+        r.querySelector('[data-x=notes]').value = e.notes || '';
+        const was = r.querySelector('[data-x=was]');
+        if (was) was.textContent = t('exp_recorded');
+      }
+    };
+    x('client').onchange = fill;
+    fill();
+    box.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const items = [...list.children].map((r) => ({
+        doc_name: (r.dataset.doc || r.querySelector('[data-x=name]').value).trim(),
+        expires_on: r.querySelector('[data-x=date]').value,
+        notes: r.querySelector('[data-x=notes]').value.trim(),
+      })).filter((i) => i.doc_name && i.expires_on);
+      if (!items.length) return UI.toast(t('exp_bulk_none'), 'err');
+      try {
+        const d = await UI.api('/admin/expiries/bulk', { method: 'POST', body: { client_id: Number(x('client').value), items } });
+        UI.closeModal();
+        UI.toast(t('exp_bulk_saved', { a: d.added, u: d.updated }), 'ok');
+        await reloadExpiries();
+      } catch (ex) { UI.errToast(ex); }
+    };
+  }
+
   function expiry(list, allowed) {
     prepare(list, allowed);
     Kit.fillGroups($('expGroup'));
@@ -235,6 +289,7 @@
       expBound = true;
       $('expFilter').onsubmit = (e) => { e.preventDefault(); loadExpiries(); };
       $('expPrint').onclick = () => { expiryDoc(); window.print(); };
+      $('expBulk').onclick = bulkAdd;
       $('expForm').onsubmit = async (e) => {
         e.preventDefault();
         try {

@@ -2431,7 +2431,7 @@ app.get('/api/me/report', requireClient, async (req, res) => {
 const EXPIRY_ALERT_DAYS = 30;
 const CAIRO_TODAY = `(NOW() AT TIME ZONE 'Africa/Cairo')::date`;
 
-async function listExpiries(req, { group, name, state }) {
+async function listExpiries(req, { group, name, state, client }) {
   const params = [];
   const add = (value) => `$${params.push(value)}`;
   const where = [];
@@ -2442,6 +2442,7 @@ async function listExpiries(req, { group, name, state }) {
   if (inGroup) where.push(inGroup);
   const byName = clientNameFilter(name, add);
   if (byName) where.push(byName);
+  if (client) where.push(`e.client_id=${add(Number(client) || 0)}`);
   if (state === 'expired') where.push(`e.expires_on < ${CAIRO_TODAY}`);
   if (state === 'soon') where.push(`e.expires_on BETWEEN ${CAIRO_TODAY} AND ${CAIRO_TODAY} + ${EXPIRY_ALERT_DAYS}`);
   if (state === 'alert') where.push(`e.expires_on <= ${CAIRO_TODAY} + ${EXPIRY_ALERT_DAYS}`);
@@ -2475,6 +2476,29 @@ app.post('/api/admin/expiries', requireAdmin, async (req, res) => {
   const r = await db.run(`INSERT INTO client_expiries(client_id,doc_name,expires_on,notes,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id`, [clientId, input.doc, input.day, input.notes, req.user.id]);
   await audit(req, 'expiry_added', 'client', clientId, { document: input.doc, expires_on: input.day });
   res.json({ ok: true, id: r.rows[0].id });
+});
+
+// إضافة كل مستندات الممول مرة واحدة: المستند المسجل قبل كده بنفس الاسم بيتحدث بدل ما يتكرر
+app.post('/api/admin/expiries/bulk', requireAdmin, async (req, res) => {
+  const clientId = Number(req.body?.client_id);
+  const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 60) : [];
+  const inputs = items.map(expiryInput);
+  if (!Number.isInteger(clientId) || clientId <= 0 || !inputs.length || inputs.some((x) => !x)) return res.status(400).json({ error: 'invalid_expiry' });
+  if (!(await db.get(`SELECT id FROM users WHERE id=$1 AND role='client'`, [clientId]))) return res.status(404).json({ error: 'not_found' });
+  if (!(await requirePermission(req, res, 'upload_files', clientId))) return res.status(403).json({ error: 'permission_denied' });
+  const seen = new Set();
+  const list = inputs.filter((x) => { const k = x.doc.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const done = await db.transaction(async (tx) => {
+    let added = 0, updated = 0;
+    for (const x of list) {
+      const old = (await tx.query(`SELECT id FROM client_expiries WHERE client_id=$1 AND lower(doc_name)=lower($2) ORDER BY id LIMIT 1`, [clientId, x.doc])).rows[0];
+      if (old) { await tx.query(`UPDATE client_expiries SET expires_on=$1, notes=$2, updated_at=NOW() WHERE id=$3`, [x.day, x.notes, old.id]); updated++; }
+      else { await tx.query(`INSERT INTO client_expiries(client_id,doc_name,expires_on,notes,created_by) VALUES($1,$2,$3,$4,$5)`, [clientId, x.doc, x.day, x.notes, req.user.id]); added++; }
+    }
+    return { added, updated };
+  });
+  await audit(req, 'expiry_bulk_saved', 'client', clientId, { documents: list.map((x) => `${x.doc}: ${x.day}`), ...done });
+  res.json({ ok: true, ...done });
 });
 
 app.put('/api/admin/expiries/:id', requireAdmin, async (req, res) => {

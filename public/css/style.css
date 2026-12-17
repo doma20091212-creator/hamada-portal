@@ -1120,3 +1120,13 @@ html[lang=ar] .lang-pill.light:hover .lp-ar,html[lang=en] .lang-pill.light:hover
 .cl-ib i{position:absolute;top:-7px;inset-inline-start:-7px;background:var(--bad);color:#fff;font-style:normal;font-size:10px;font-weight:800;border-radius:99px;padding:0 5px;line-height:16px}
 @media (max-width:1100px){.stats-row.cli-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){.cl-open span{display:none}.who.user-btn #whoName{display:none}.who.user-btn,[dir=rtl] .who.user-btn{padding:4px}}
+
+/* إضافة كل المستندات مرة واحدة */
+.exp-bulk-head,.exp-bulk-row{display:grid;grid-template-columns:1.3fr 1fr 1.3fr;gap:10px;align-items:center}
+.exp-bulk-head{font-size:.85rem;color:var(--muted,#666);font-weight:600;padding:6px 2px;border-bottom:1px solid var(--line,#ddd)}
+.exp-bulk-list{max-height:52vh;overflow:auto;margin-block-end:10px}
+.exp-bulk-row{padding:6px 2px;border-bottom:1px dashed var(--line,#ddd)}
+.exp-bulk-row>*{min-width:0}
+.exp-bulk-row .input{margin:0}
+.exp-bulk-name small{display:block;color:var(--green,#1a7f4b);font-size:.75rem}
+@media (max-width:640px){.exp-bulk-head{display:none}.exp-bulk-row{grid-template-columns:1fr 1fr}.exp-bulk-name,.exp-bulk-row [data-x=name]{grid-column:1/-1}}
