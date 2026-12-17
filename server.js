@@ -11,7 +11,7 @@ const bcrypt = require('bcryptjs');
 const multer = require('multer');
 
 const { db, initDb, nextRef, numberCompletions } = require('./lib/db');
-const { uploadFile, createFolder, renameFolder, moveFile, moveFolder, deleteFile, downloadFile, downloadFileBuffer } = require('./lib/drive');
+const { uploadFile, createFolder, renameFolder, moveFile, copyFile, moveFolder, deleteFile, downloadFile, downloadFileBuffer } = require('./lib/drive');
 const Layouts = require('./lib/layouts');
 const { PERMISSIONS, isOwner, hasPermission, hasClientAccess, can, getAdminProfile } = require('./lib/access');
 const { getAuthUrl, getTokens } = require('./lib/google-oauth');
@@ -955,6 +955,81 @@ app.post('/api/admin/files/move', requireAdmin, async (req, res) => {
   }
   await audit(req, 'files_moved', 'client', clientId, { folder_id: folderId, moved, failed: failed.length });
   res.json({ ok: true, moved, failed });
+});
+
+// Copy files and whole folders (with everything inside) to any client, into its main folder or any folder.
+// The originals stay where they are. A name already used in the destination gets " (2)", " (3)"...
+async function freeFolderName(clientId, parentId, name) {
+  const taken = new Set((await db.all(`SELECT name FROM folders WHERE client_id=$1 AND parent_id IS NOT DISTINCT FROM $2`, [clientId, parentId || null])).map((r) => r.name));
+  if (!taken.has(name)) return name;
+  let n = 2;
+  while (taken.has(`${name} (${n})`)) n++;
+  return `${name} (${n})`;
+}
+app.post('/api/admin/copy', requireAdmin, async (req, res) => {
+  const b = req.body || {};
+  const ints = (v) => [...new Set((Array.isArray(v) ? v : []).map((x) => parseInt(x, 10)).filter((x) => x > 0))].slice(0, 500);
+  const fileIds = ints(b.file_ids), folderIds = ints(b.folder_ids);
+  if (!fileIds.length && !folderIds.length) return res.status(400).json({ error: 'no_files' });
+  const clientId = parseInt(b.client_id, 10);
+  const client = clientId ? await db.get(`SELECT id FROM users WHERE id=$1 AND role='client'`, [clientId]) : null;
+  if (!client) return res.status(404).json({ error: 'not_found' });
+  if (!(await requirePermission(req, res, 'upload_files', clientId))) return res.status(403).json({ error: 'permission_denied' });
+  const folderId = b.folder_id ? parseInt(b.folder_id, 10) : null;
+  let target = { id: null, driveId: process.env.GOOGLE_DRIVE_FOLDER_ID, name: '' };
+  if (folderId) {
+    const fo = await db.get(`SELECT id, name, drive_id FROM folders WHERE id=$1 AND client_id=$2`, [folderId, clientId]);
+    if (!fo) return res.status(400).json({ error: 'invalid_folder' });
+    target = { id: fo.id, driveId: fo.drive_id, name: fo.name };
+  }
+  const canView = new Map();
+  const mayRead = async (cid) => { if (!canView.has(cid)) canView.set(cid, await requirePermission(req, res, 'view_files', cid)); return canView.get(cid); };
+  const failed = [];
+  let copiedFiles = 0, copiedFolders = 0, budget = 1000;
+  const copyOne = async (f, dest) => {
+    if (budget-- <= 0) { failed.push({ id: f.id, error: 'too_many' }); return; }
+    try {
+      const name = await freeFileName(clientId, dest.id, f.name);
+      const copied = await copyFile(f.stored, dest.driveId, name);
+      const r = await db.run(`INSERT INTO files (client_id,sender_id,inbox,name,stored,size,mime,folder,folder_id,note,is_read) VALUES($1,$2,0,$3,$4,$5,$6,$7,$8,'',0) RETURNING id`, [clientId, req.user.id, name, copied.stored, f.size || 0, f.mime || '', dest.name || '', dest.id]);
+      await numberUpload(r.rows[0].id);
+      copiedFiles++;
+    } catch (e) {
+      console.error('[copy] file', f.id, e.message);
+      failed.push({ id: f.id, error: driveErrorCode(e) || 'copy_failed' });
+    }
+  };
+  // Never copy a folder into itself or into a folder inside it.
+  const inside = new Set();
+  if (target.id) { let cur = target.id; const seen = new Set(); while (cur && !seen.has(cur)) { seen.add(cur); inside.add(cur); const p = await db.get(`SELECT parent_id FROM folders WHERE id=$1`, [cur]); cur = p ? p.parent_id : null; } }
+  const copyFolder = async (src, dest) => {
+    const name = await freeFolderName(clientId, dest.id, src.name);
+    const drive = await createFolder(name, dest.driveId);
+    let row;
+    try {
+      row = (await db.run(`INSERT INTO folders(client_id,parent_id,name,sort_order,drive_id,staff_only) VALUES($1,$2,$3,(SELECT COALESCE(MAX(sort_order),0)+1 FROM folders WHERE client_id=$1 AND parent_id IS NOT DISTINCT FROM $2),$4,$5) RETURNING id`, [clientId, dest.id, name, drive.id, !!src.staff_only])).rows[0];
+    } catch (e) { try { await deleteFile(drive.id); } catch (_) {} throw e; }
+    copiedFolders++;
+    const here = { id: row.id, driveId: drive.id, name };
+    for (const f of await db.all(`SELECT id,name,stored,size,mime FROM files WHERE folder_id=$1 AND inbox=0 ORDER BY id`, [src.id])) await copyOne(f, here);
+    for (const sub of await db.all(`SELECT id,name,staff_only FROM folders WHERE parent_id=$1 ORDER BY sort_order,id`, [src.id])) await copyFolder(sub, here);
+  };
+  if (fileIds.length) {
+    const files = await db.all(`SELECT id,client_id,name,stored,size,mime FROM files WHERE id=ANY($1::int[])`, [fileIds]);
+    for (const id of fileIds) if (!files.some((f) => f.id === id)) failed.push({ id, error: 'not_found' });
+    for (const f of files) { if (!(await mayRead(f.client_id))) { failed.push({ id: f.id, error: 'permission_denied' }); continue; } await copyOne(f, target); }
+  }
+  if (folderIds.length) {
+    const folders = await db.all(`SELECT id,client_id,name,staff_only FROM folders WHERE id=ANY($1::int[])`, [folderIds]);
+    for (const id of folderIds) if (!folders.some((f) => f.id === id)) failed.push({ folder_id: id, error: 'not_found' });
+    for (const fo of folders) {
+      if (!(await mayRead(fo.client_id))) { failed.push({ folder_id: fo.id, error: 'permission_denied' }); continue; }
+      if (fo.client_id === clientId && inside.size && (await (async () => { const sub = new Set([fo.id]); let grew = true; while (grew) { grew = false; for (const r of await db.all(`SELECT id FROM folders WHERE parent_id=ANY($1::int[])`, [[...sub]])) if (!sub.has(r.id)) { sub.add(r.id); grew = true; } } return [...inside].some((x) => sub.has(x)); })())) { failed.push({ folder_id: fo.id, error: 'copy_into_itself' }); continue; }
+      try { await copyFolder(fo, target); } catch (e) { console.error('[copy] folder', fo.id, e.message); failed.push({ folder_id: fo.id, error: driveErrorCode(e) || 'copy_failed' }); }
+    }
+  }
+  await audit(req, 'files_copied', 'client', clientId, { folder_id: folderId, files: copiedFiles, folders: copiedFolders, failed: failed.length });
+  res.json({ ok: true, files: copiedFiles, folders: copiedFolders, failed });
 });
 
 app.delete('/api/admin/files/:id', requireAdmin, async (req, res) => {
