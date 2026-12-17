@@ -57,6 +57,7 @@
       <button class="navlink" data-tab="expiry" id="expiryNav" hidden><span class="ni">⏳</span><span data-i18n="expiry_dates">Expiry dates</span><span class="nav-badge" id="expiryBadge" hidden></span></button>
       <div class="navgroup" data-i18n="nav_g_admin">Administration</div>
       <button class="navlink" data-tab="admins" id="adminsNav"><span class="ni">⚙</span><span data-i18n="admins_permissions">Admins & permissions</span></button>
+      <button class="navlink" data-tab="design" id="designNav" hidden><span class="ni">▦</span><span data-i18n="page_design">Page design</span></button>
       <button class="navlink" data-tab="settings" id="settingsNav"><span class="ni">✦</span><span data-i18n="portal_settings">Portal settings</span></button>
     </nav>
     <div class="side-foot">
@@ -296,6 +297,8 @@
         <div class="card table-card"><table class="tbl" id="adminsTbl"></table><div class="empty" id="adminsEmpty" hidden></div></div>
       </section>
 
+      <section class="tab" id="tab-design" hidden><div id="pdRoot"></div></section>
+
       <section class="tab" id="tab-settings" hidden>
         <div class="card" style="padding:20px" id="brandSettingsCard">
           <h2 data-i18n="portal_settings">Portal settings</h2><p class="muted" data-i18n="settings_hint">These values are editable without changing the code.</p>
@@ -332,6 +335,8 @@
   <script src="/js/workreport.js"></script>
   <script src="/js/perfreport.js"></script>
   <script src="/js/filereport.js"></script>
+  <script src="/js/layout.js"></script>
+  <script src="/js/page-design.js"></script>
   <script src="/js/admin.js"></script>
 </body>
 </html>

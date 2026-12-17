@@ -21,6 +21,7 @@
     // Multi-company owner who has not picked a company yet: show the picker only.
     if (window.APP.user.role === 'portfolio') { UI.finishPageLoad && UI.finishPageLoad(); window.Portfolio.open(); return; }
     if (window.APP.portfolio) setupCompanySwitch();
+    await window.Layout.load();
     await refresh();
     state.ready = true;
     window.__onLangChange = () => { UI.loadBrand(); render(); renderSent(); renderPending(); labelCompanySwitch(); renderReport(); };
