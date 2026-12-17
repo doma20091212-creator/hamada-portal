@@ -1515,7 +1515,7 @@ function foldText(s) {
 }
 
 // Documents the missing report expects, until the office marks its own.
-const DEFAULT_REQUIRED = new Set(['السجل التجاري', 'البطاقة الضريبية', 'عقد التأسيس', 'التوكيلات', 'إقرار الدخل', 'إقرارات القيمة المضافة', 'إقرارات المرتبات والتأمينات الاجتماعية', 'القوائم المالية السنوية'].map(foldText));
+const DEFAULT_REQUIRED = new Set([...LEGAL_DOCS, 'إقرار الدخل', 'إقرارات القيمة المضافة', 'إقرارات المرتبات والتأمينات الاجتماعية', 'القوائم المالية السنوية'].map(foldText));
 const withRequired = (nodes, level = 0) => nodes.map((n) => ({
   ...n,
   required: level > 0 && (n.required === undefined ? DEFAULT_REQUIRED.has(foldText(n.name)) : !!n.required),
@@ -1555,6 +1555,27 @@ async function addLegalDocs() {
     }
     await db.run(`INSERT INTO portal_settings(key,value) VALUES($1,'1') ON CONFLICT(key) DO NOTHING`, [LEGAL_ADDED_KEY]);
   } catch (e) { console.error('[folders] legal documents:', e.message); }
+}
+
+// مرة واحدة: كل المستندات القانونية تبقى مطلوبة في تقرير النواقص (طلب المكتب ديسمبر 2026).
+// بعد كده المكتب يقدر يشيل علامة «مطلوب» من المجلدات الموحدة، أو يحدد «لا ينطبق» لممول معين.
+const LEGAL_REQUIRED_KEY = 'folders.legal_required_v1';
+async function requireLegalDocs() {
+  try {
+    if (await db.get(`SELECT 1 FROM portal_settings WHERE key=$1`, [LEGAL_REQUIRED_KEY])) return;
+    const row = await db.get(`SELECT value FROM portal_settings WHERE key=$1`, [LAYOUT_KEY]);
+    if (row) {
+      const layout = JSON.parse(row.value);
+      const legal = layout.find((s) => !s.yearly && foldText(s.name) === foldText('المستندات القانونية'));
+      // الأربعة الأصليين كانوا مطلوبين من الأول؛ لو المكتب شال علامتهم يفضل زي ما هو
+      const old = new Set(['السجل التجاري', 'البطاقة الضريبية', 'عقد التأسيس', 'التوكيلات'].map(foldText));
+      const names = new Set(LEGAL_DOCS.map(foldText).filter((n) => !old.has(n)));
+      let changed = false;
+      for (const n of (legal && legal.items) || []) if (names.has(foldText(n.name)) && n.required !== true) { n.required = true; changed = true; }
+      if (changed) await db.run(`UPDATE portal_settings SET value=$1, updated_at=NOW() WHERE key=$2`, [JSON.stringify(layout), LAYOUT_KEY]);
+    }
+    await db.run(`INSERT INTO portal_settings(key,value) VALUES($1,'1') ON CONFLICT(key) DO NOTHING`, [LEGAL_REQUIRED_KEY]);
+  } catch (e) { console.error('[folders] legal required:', e.message); }
 }
 
 async function folderLayout() {
@@ -2615,7 +2636,7 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Hamada Portal running on http://0.0.0.0:${PORT}`);
   });
-  addLegalDocs().then(rolloverYear);
+  addLegalDocs().then(requireLegalDocs).then(rolloverYear);
   setInterval(rolloverYear, 60 * 60 * 1000).unref();
 }
 
