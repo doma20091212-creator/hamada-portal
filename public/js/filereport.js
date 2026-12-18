@@ -33,6 +33,7 @@
   function yearCell(cell, required, year, current) {
     if (cell.n) return `<span class="fr-ck">✓${cell.n > 1 ? ` <small>${cell.n}</small>` : ''}</span>`;
     if (cell.exempt) return '<span class="fr-mu">غ.م</span>';
+    if (cell.na) return '<span class="fr-mu" title="قبل بداية النشاط / التسجيل في القيمة المضافة">—</span>';
     return required && year < current ? '<span class="fr-x">✗</span>' : '<span class="fr-mu">—</span>';
   }
 
