@@ -636,7 +636,11 @@
         <label class="field"><span>${esc(t('email'))}</span><input class="input" id="fEmail" type="email" maxlength="254" value="${c ? esc(c.email) : ''}" required></label>
         <label class="field"><span>${esc(t('phone'))}</span><input class="input" id="fPhone" dir="ltr" maxlength="20" value="${c ? esc(c.phone) : ''}" required placeholder="01xxxxxxxxx"></label>
         <label class="field"><span>${esc(t('accountant'))}</span><select class="input" id="fAccountant" disabled></select></label>
+        <span></span>
+        <label class="field"><span>${esc(t('activity_start'))}</span><input class="input" id="fActStart" type="date" value="${c ? esc(c.activity_start || '') : ''}"></label>
+        <label class="field"><span>${esc(t('vat_reg_date'))}</span><input class="input" id="fVatDate" type="date" value="${c ? esc(c.vat_reg_date || '') : ''}"></label>
       </div>
+      <p class="muted" style="margin-block:-.4rem 0">${esc(t('start_dates_hint'))}</p>
       ${isEdit ? `<label class="check"><input type="checkbox" id="fActive" ${c.active ? 'checked' : ''}> ${esc(t('active'))}</label>`
         : `<label class="field"><span>${esc(t('initial_password'))}</span><input class="input" id="fPw" type="text" minlength="8" maxlength="120" autocomplete="off"></label>
            <p class="muted" style="margin-block:-.4rem 0">${esc(t('initial_password_hint'))}</p>`}
@@ -657,6 +661,8 @@
         name_ar: document.getElementById('fNameAr').value.trim(),
         email: document.getElementById('fEmail').value.trim(),
         phone: document.getElementById('fPhone').value.trim(),
+        activity_start: document.getElementById('fActStart').value || null,
+        vat_reg_date: document.getElementById('fVatDate').value || null,
       };
       if (!accountant.disabled) body.accountant_id = accountant.value || null; // still disabled = the list never loaded
       if (isEdit) body.active = document.getElementById('fActive').checked ? 1 : 0;

@@ -674,6 +674,7 @@ app.get('/api/admin/clients', requireAdmin, async (req, res) => {
   const list = await db.all(`
     SELECT u.id, u.name, u.name_ar, u.email, u.phone, u.active, u.created_at, u.group_id, g.name AS group_name,
            u.accountant_id, a.name AS accountant_name, a.name_ar AS accountant_name_ar,
+           to_char(u.activity_start,'YYYY-MM-DD') AS activity_start, to_char(u.vat_reg_date,'YYYY-MM-DD') AS vat_reg_date,
            COUNT(f.id)::int AS nfiles,
            COALESCE(SUM(f.size), 0)::bigint AS bytes,
            MAX(f.created_at) AS last_upload
@@ -702,6 +703,13 @@ async function readAccountant(value) {
   return (await db.get(`SELECT id FROM users WHERE id=$1 AND role='admin'`, [id])) ? id : undefined;
 }
 
+// تاريخ بداية النشاط / التسجيل في القيمة المضافة: '' أو null بيمسحه، undefined يعني التاريخ مش صحيح.
+function readStartDate(value) {
+  if (value === null || value === '') return null;
+  const v = String(value).trim();
+  return isDay(v) && v >= '1950-01-01' && v <= '2100-12-31' ? v : undefined;
+}
+
 app.put('/api/admin/client-accountants', requireAdmin, async (req, res) => {
   const body = req.body || {};
   const ids = [...new Set((Array.isArray(body.client_ids) ? body.client_ids : []).map(Number).filter((x) => Number.isInteger(x) && x > 0))];
@@ -721,8 +729,10 @@ app.post('/api/admin/clients', requireAdmin, async (req, res) => {
   const sEmail = String(email || '').trim().toLowerCase();
   const sPhone = U.normalizePhone(phone);
   const accountant = await readAccountant((req.body || {}).accountant_id ?? null);
+  const activityStart = readStartDate((req.body || {}).activity_start ?? null);
+  const vatRegDate = readStartDate((req.body || {}).vat_reg_date ?? null);
 
-  if (!sName || !U.validEmail(sEmail) || sPhone.length < 8 || accountant === undefined) {
+  if (!sName || !U.validEmail(sEmail) || sPhone.length < 8 || accountant === undefined || activityStart === undefined || vatRegDate === undefined) {
     return res.status(400).json({ error: 'invalid_client_data' });
   }
 
@@ -733,9 +743,9 @@ app.post('/api/admin/clients', requireAdmin, async (req, res) => {
   const hash = bcrypt.hashSync(tempPw, 10);
 
   const r = await db.run(
-    `INSERT INTO users (role, name, name_ar, email, phone, password_hash, must_change, active, accountant_id)
-     VALUES ('client', $1, $2, $3, $4, $5, 1, 1, $6) RETURNING id`,
-    [sName, sAr, sEmail, sPhone, hash, accountant]
+    `INSERT INTO users (role, name, name_ar, email, phone, password_hash, must_change, active, accountant_id, activity_start, vat_reg_date)
+     VALUES ('client', $1, $2, $3, $4, $5, 1, 1, $6, $7, $8) RETURNING id`,
+    [sName, sAr, sEmail, sPhone, hash, accountant, activityStart, vatRegDate]
   );
   const newId = r.rows && r.rows[0] ? r.rows[0].id : r.lastID;
 
@@ -749,7 +759,7 @@ app.post('/api/admin/clients', requireAdmin, async (req, res) => {
 app.put('/api/admin/clients/:id', requireAdmin, async (req, res) => {
   if (!(await requirePermission(req, res, 'manage_clients', parseInt(req.params.id, 10)))) return res.status(403).json({ error: 'permission_denied' });
   const id = parseInt(req.params.id, 10);
-  const c = await db.get(`SELECT * FROM users WHERE id=$1 AND role='client'`, [id]);
+  const c = await db.get(`SELECT *, to_char(activity_start,'YYYY-MM-DD') AS activity_day, to_char(vat_reg_date,'YYYY-MM-DD') AS vat_day FROM users WHERE id=$1 AND role='client'`, [id]);
   if (!c) return res.status(404).json({ error: 'not_found' });
 
   const { name, name_ar, email, phone, active } = req.body || {};
@@ -759,15 +769,17 @@ app.put('/api/admin/clients/:id', requireAdmin, async (req, res) => {
   const sPhone = phone !== undefined ? U.normalizePhone(phone) : c.phone;
   const sActive = active !== undefined ? (active ? 1 : 0) : c.active;
   const accountant = req.body && req.body.accountant_id !== undefined ? await readAccountant(req.body.accountant_id) : c.accountant_id;
+  const activityStart = req.body && req.body.activity_start !== undefined ? readStartDate(req.body.activity_start) : c.activity_day;
+  const vatRegDate = req.body && req.body.vat_reg_date !== undefined ? readStartDate(req.body.vat_reg_date) : c.vat_day;
 
-  if (!sName || !U.validEmail(sEmail) || sPhone.length < 8 || accountant === undefined) return res.status(400).json({ error: 'invalid_data' });
+  if (!sName || !U.validEmail(sEmail) || sPhone.length < 8 || accountant === undefined || activityStart === undefined || vatRegDate === undefined) return res.status(400).json({ error: 'invalid_data' });
 
   const dup = await db.get(`SELECT id FROM users WHERE (lower(email)=$1 OR phone=$2) AND id<>$3`, [sEmail, sPhone, id]);
   if (dup) return res.status(409).json({ error: 'conflict' });
 
   await db.run(
-    `UPDATE users SET name=$1, name_ar=$2, email=$3, phone=$4, active=$5, accountant_id=$6 WHERE id=$7`,
-    [sName, sAr, sEmail, sPhone, sActive, accountant, id]
+    `UPDATE users SET name=$1, name_ar=$2, email=$3, phone=$4, active=$5, accountant_id=$6, activity_start=$7, vat_reg_date=$8 WHERE id=$9`,
+    [sName, sAr, sEmail, sPhone, sActive, accountant, activityStart, vatRegDate, id]
   );
 
   res.json({ ok: true });
@@ -2171,6 +2183,17 @@ app.get('/api/admin/work-report', requireAdmin, async (req, res) => {
 });
 
 /* ------------------------------ missing documents ------------------------------ */
+// المستندات السنوية المطلوبة بتبدأ من سنة بداية النشاط، ومستندات القيمة المضافة من سنة التسجيل فيها
+// (ولو تاريخ التسجيل مش مكتوب، من بداية النشاط). null = مفيش تاريخ، فبيفضل الحساب القديم.
+const VAT_MARK = foldText('القيمة المضافة');
+const CLIENT_DATES = `to_char(c.activity_start,'YYYY-MM-DD') AS activity_start, to_char(c.vat_reg_date,'YYYY-MM-DD') AS vat_reg_date`;
+function docStartYear(c, path) {
+  const year = (d) => (d ? Number(String(d).slice(0, 4)) : null);
+  const act = year(c.activity_start), vat = year(c.vat_reg_date);
+  if (!path.some((p) => foldText(p).includes(VAT_MARK))) return act;
+  return vat === null ? act : Math.max(vat, act || 0);
+}
+
 // The layout's required folders: legal ones once, yearly ones for each chosen year (newest first).
 function requiredDocs(layout, years) {
   const docs = [];
@@ -2200,7 +2223,7 @@ app.get('/api/admin/missing-docs', requireAdmin, async (req, res) => {
   if (group) where.push(group);
   const name = clientNameFilter(req.query.name, add);
   if (name) where.push(name);
-  const clients = await db.all(`SELECT c.id, c.name AS client_name, c.name_ar AS client_name_ar, g.name AS group_name FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE ${where.join(' AND ')} ORDER BY g.name NULLS LAST, c.name`, params);
+  const clients = await db.all(`SELECT c.id, c.name AS client_name, c.name_ar AS client_name_ar, g.name AS group_name, ${CLIENT_DATES} FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE ${where.join(' AND ')} ORDER BY g.name NULLS LAST, c.name`, params);
   const ids = clients.map((c) => c.id);
   const layout = await folderLayout();
   const folders = ids.length ? await db.all(`SELECT f.id, f.client_id, f.parent_id, f.name, (SELECT COUNT(*)::int FROM files x WHERE x.folder_id=f.id AND x.inbox=0) AS n FROM folders f WHERE f.client_id=ANY($1::int[])`, [ids]) : [];
@@ -2216,7 +2239,9 @@ app.get('/api/admin/missing-docs', requireAdmin, async (req, res) => {
   let years = [year];
   if (allYears) {
     const last = cairoYear() - 1;
-    const first = Math.min(last, ...firstYear.values());
+    // والسنين من أول تاريخ بداية مكتوب للممول، حتى لو لسه مفيش فولدر للسنة دي
+    const starts = clients.map((c) => docStartYear(c, [])).filter((y) => y >= 2000);
+    const first = Math.min(last, ...firstYear.values(), ...starts);
     years = [];
     for (let y = last; y >= first; y--) years.push(y);
   }
@@ -2238,7 +2263,8 @@ app.get('/api/admin/missing-docs', requireAdmin, async (req, res) => {
     c.docs = {};
     c.missing = 0;
     for (const d of docs) {
-      if (allYears && d.year && firstYear.has(c.id) && d.year < firstYear.get(c.id)) { c.docs[d.key] = 'na'; continue; }
+      const start = d.year ? docStartYear(c, d.path) : null;
+      if (d.year && start !== null ? d.year < start : (allYears && d.year && firstYear.has(c.id) && d.year < firstYear.get(c.id))) { c.docs[d.key] = 'na'; continue; }
       const n = filesAt(c.id, d.path);
       const value = n || (exempt.has(`${c.id}|${d.key}`) ? 'exempt' : 0);
       c.docs[d.key] = value;
@@ -2308,13 +2334,17 @@ async function clientFileReport(c, layout, from, to, canSee = null) {
     const home = (children.get(0) || []).filter((f) => foldText(f.name) === foldText(sec.name));
     for (const h of home) for (const y of children.get(h.id) || []) { const v = Number(foldText(y.name)); if (v >= 2000 && v < first) first = v; }
   }
+  // لو تاريخ بداية النشاط مكتوب، السنين بتبدأ منه هو مش من أقدم فولدر
+  const activityYear = docStartYear(c, []);
+  if (activityYear !== null) first = Math.min(current, activityYear);
   const years = [];
   for (let y = Math.max(first, current - FR_YEARS + 1); y <= current; y++) years.push(y);
   const yearRows = [];
   for (const sec of yearlySecs) for (const item of sec.items.filter((x) => !x.internal)) {
     yearRows.push({ label: item.name, required: !!item.required, cells: years.map((y) => {
-      const path = [sec.name, String(y), item.name];
-      return { n: at(path).length, exempt: exempt.has(keyOf(path)) };
+      const path = [sec.name, String(y), item.name], start = docStartYear(c, path), n = at(path).length;
+      // سنة قبل بداية النشاط / التسجيل في القيمة المضافة: مش مطلوب فيها حاجة (إلا لو فيها ملفات فعلاً)
+      return { n, exempt: exempt.has(keyOf(path)), na: !n && start !== null && y < start };
     }) });
   }
   // ٣) المطلوب: الإلزامي الناقص (القانوني + السنين اللي فاتت بس، مش السنة الحالية)
@@ -2322,7 +2352,7 @@ async function clientFileReport(c, layout, from, to, canSee = null) {
   let reqTotal = 0, reqDone = 0;
   for (const d of legal) if (d.required) { reqTotal++; if (d.count || d.exempt) reqDone++; else needed.push({ label: d.label, year: null }); }
   yearRows.forEach((r) => r.required && r.cells.forEach((cell, i) => {
-    if (years[i] >= current) return;
+    if (years[i] >= current || cell.na) return;
     reqTotal++; if (cell.n || cell.exempt) reqDone++; else needed.push({ label: r.label, year: years[i] });
   }));
   // ٤) تطور الملف شهر بشهر في الفترة
@@ -2356,7 +2386,7 @@ app.get('/api/admin/file-report', requireAdmin, async (req, res) => {
     where.push(group);
   }
   const scope = await adminClientScope(req);
-  const clients = (await db.all(`SELECT c.id, c.name, c.name_ar, g.name AS group_name FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE ${where.join(' AND ')} ORDER BY c.name`, params))
+  const clients = (await db.all(`SELECT c.id, c.name, c.name_ar, g.name AS group_name, ${CLIENT_DATES} FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE ${where.join(' AND ')} ORDER BY c.name`, params))
     .filter((c) => inScope(scope, [c.id])).slice(0, FR_MAX_CLIENTS);
   if (!clients.length) return res.status(404).json({ error: 'not_found' });
   const layout = await folderLayout();
@@ -2372,7 +2402,7 @@ app.get('/api/me/report', requireClient, async (req, res) => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
   const [y, m] = today.split('-').map(Number);
   const start = new Date(Date.UTC(y, m - 12, 1)).toISOString().slice(0, 10);   // آخر ١٢ شهر
-  const c = await db.get(`SELECT c.id, c.name, c.name_ar, g.name AS group_name FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE c.id=$1 AND c.role='client'`, [me.id]);
+  const c = await db.get(`SELECT c.id, c.name, c.name_ar, g.name AS group_name, ${CLIENT_DATES} FROM users c LEFT JOIN client_groups g ON g.id=c.group_id WHERE c.id=$1 AND c.role='client'`, [me.id]);
   if (!c) return res.status(404).json({ error: 'not_found' });
   const report = await clientFileReport(c, await folderLayout(), start, today, await clientFolderFilter(me.id));
   const expiries = await db.all(`SELECT doc_name, to_char(expires_on,'YYYY-MM-DD') AS expires_on, (expires_on - ${CAIRO_TODAY})::int AS days_left
