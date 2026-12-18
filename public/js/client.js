@@ -23,7 +23,6 @@
     if (window.APP.user.role === 'portfolio') { UI.finishPageLoad && UI.finishPageLoad(); window.Portfolio.open(); return; }
     if (window.APP.portfolio) setupCompanySwitch();
     setupTopBar();
-    await window.Layout.load();
     await refresh();
     state.ready = true;
     window.__onLangChange = () => { UI.loadBrand(); render(); renderSent(); renderPending(); labelCompanySwitch(); renderReport(); renderChat(); labelTop(); };

@@ -12,7 +12,6 @@ const multer = require('multer');
 
 const { db, initDb, nextRef, numberCompletions } = require('./lib/db');
 const { uploadFile, createFolder, renameFolder, moveFile, copyFile, moveFolder, deleteFile, downloadFile, downloadFileBuffer } = require('./lib/drive');
-const Layouts = require('./lib/layouts');
 const { PERMISSIONS, isOwner, hasPermission, hasClientAccess, can, getAdminProfile } = require('./lib/access');
 const { getAuthUrl, getTokens } = require('./lib/google-oauth');
 const Sso = require('./lib/sso');
@@ -1537,52 +1536,6 @@ app.get('/api/admin/messages/:clientId', requireAdmin, async (req, res) => {
   const rows = await db.all(`SELECT * FROM (SELECT m.id, m.sender_role, m.message, m.created_at, m.read_at, u.name AS sender_name, u.name_ar AS sender_name_ar FROM chat_messages m LEFT JOIN users u ON u.id=m.sender_id WHERE m.client_id=$1 ORDER BY m.created_at DESC, m.id DESC LIMIT 300) r ORDER BY created_at ASC, id ASC`, [cid]);
   await db.run(`UPDATE chat_messages SET read_at=NOW() WHERE client_id=$1 AND sender_role='client' AND read_at IS NULL`, [cid]);
   res.json({ client, messages: rows });
-});
-
-/* ------------------------------- page layouts --------------------------------- */
-// The layout for the signed-in person's own page. Only changes how the page looks.
-app.get('/api/my-layout', requireAuth, async (req, res) => {
-  const owner = req.user.role === 'admin' && await isOwner(db, req.user.id);
-  const r = await Layouts.resolveFor(db, req.user, owner);
-  res.json({ layout: r && r.config ? r.config : null, page: r ? r.page : null });
-});
-// Editing layouts is for the office owner only.
-async function requireOwnerApi(req, res, next) {
-  if (!req.user || req.user.role !== 'admin' || !(await isOwner(db, req.user.id))) return res.status(403).json({ error: 'owner_only' });
-  next();
-}
-app.get('/api/admin/layouts', requireOwnerApi, async (req, res) => {
-  const layouts = await db.all(`SELECT id, page, name, target, target_ids, config, active, updated_at FROM page_layouts ORDER BY page, updated_at DESC`);
-  const clients = await db.all(`SELECT id, name, name_ar, group_id FROM users WHERE role='client' ORDER BY name`);
-  const staff = await db.all(`SELECT id, name, name_ar FROM users WHERE role='admin' AND COALESCE(is_owner,0)=0 ORDER BY name`);
-  const groups = await db.all(`SELECT id, name FROM client_groups ORDER BY sort_order, name`);
-  res.json({ layouts, clients, staff, groups });
-});
-app.post('/api/admin/layouts', requireOwnerApi, async (req, res) => {
-  const L = Layouts.sanitizeLayout(req.body, null);
-  if (L.error) return res.status(400).json({ error: L.error });
-  const r = await db.run(`INSERT INTO page_layouts(page,name,target,target_ids,config,active,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [L.page, L.name, L.target, L.target_ids, JSON.stringify(L.config), L.active, req.user.id]);
-  await audit(req, 'layout_created', 'page_layout', r.rows[0].id, { page: L.page, target: L.target });
-  res.json({ ok: true, id: r.rows[0].id });
-});
-app.put('/api/admin/layouts/:id', requireOwnerApi, async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  const cur = await db.get(`SELECT * FROM page_layouts WHERE id=$1`, [id]);
-  if (!cur) return res.status(404).json({ error: 'not_found' });
-  const L = Layouts.sanitizeLayout({ ...req.body, page: cur.page }, cur);
-  if (L.error) return res.status(400).json({ error: L.error });
-  await db.run(`UPDATE page_layouts SET name=$1,target=$2,target_ids=$3,config=$4,active=$5,updated_by=$6,updated_at=NOW() WHERE id=$7`,
-    [L.name, L.target, L.target_ids, JSON.stringify(L.config), L.active, req.user.id, id]);
-  await audit(req, 'layout_updated', 'page_layout', id, { page: L.page, target: L.target });
-  res.json({ ok: true });
-});
-app.delete('/api/admin/layouts/:id', requireOwnerApi, async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  const r = await db.run(`DELETE FROM page_layouts WHERE id=$1 RETURNING id`, [id]);
-  if (!r.rows.length) return res.status(404).json({ error: 'not_found' });
-  await audit(req, 'layout_deleted', 'page_layout', id, {});
-  res.json({ ok: true });
 });
 
 /* ------------------------------- client groups -------------------------------- */

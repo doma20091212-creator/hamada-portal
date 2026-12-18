@@ -52,7 +52,6 @@
     await loadProfile();
     window.AdminNav = { go: setTab };
     if (has('view_files')) { S.tab = 'today'; document.querySelectorAll('.navlink').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'today')); }
-    await window.Layout.load();
 
     let d1; document.getElementById('clientSearch').addEventListener('input', (e) => { S.clientQ = e.target.value; clearTimeout(d1); d1 = setTimeout(renderClients, 180); });
     let d2; document.getElementById('fileSearch').addEventListener('input', (e) => { S.fileQ = e.target.value; clearTimeout(d2); d2 = setTimeout(loadAllFiles, 300); });
@@ -82,7 +81,7 @@
     render();
   }
 
-  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), uploads: t('uploads_report'), work: t('work_report'), perf: t('perf_report'), today: t('today_page'), missing: t('missing_report'), filereport: t('file_report'), expiry: t('expiry_dates'), admins: t('admins_permissions'), settings: t('portal_settings'), design: t('page_design') })[S.tab] || 'Admin';
+  const TAB_TITLE = () => ({ clients: t('clients'), inbox: t('inbox'), messages: t('messages'), files: t('all_files'), incoming: t('incoming'), uploads: t('uploads_report'), work: t('work_report'), perf: t('perf_report'), today: t('today_page'), missing: t('missing_report'), filereport: t('file_report'), expiry: t('expiry_dates'), admins: t('admins_permissions'), settings: t('portal_settings') })[S.tab] || 'Admin';
 
   function render() {
     document.getElementById('pageTitle').textContent = TAB_TITLE();
@@ -104,7 +103,6 @@
     if (S.tab === 'filereport') window.FileReport.show(S.clients);
     if (S.tab === 'expiry') window.Followup.expiry(S.clients, has('upload_files'));
     if (S.tab === 'admins') { loadAdmins().then(renderAdmins); }
-    if (S.tab === 'design') window.PageDesign.show();
     if (S.tab === 'settings') {
       const brandCard = document.getElementById('brandSettingsCard'); if (brandCard) brandCard.hidden = !has('settings');
       const auditCard = document.getElementById('auditLogCard'); if (auditCard) auditCard.hidden = !has('settings');
@@ -119,7 +117,6 @@
       S.profile = await UI.api('/admin/profile');
       const owner = !!S.profile.is_owner;
       const adminsNav = document.getElementById('adminsNav'); if (adminsNav) adminsNav.hidden = !owner;
-      const designNav = document.getElementById('designNav'); if (designNav) designNav.hidden = !owner;
       const perfNav = document.getElementById('perfNav'); if (perfNav) perfNav.hidden = !owner;
       const incomingNav = document.getElementById('incomingNav'); if (incomingNav) incomingNav.hidden = !owner && !S.profile.permissions.includes('view_files');
       const uploadsNav = document.getElementById('uploadsNav'); if (uploadsNav) uploadsNav.hidden = !owner && !S.profile.permissions.includes('view_files');
