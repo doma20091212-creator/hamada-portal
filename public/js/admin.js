@@ -205,7 +205,7 @@
     const av = document.getElementById('whoAvatar'); const n = String(window.APP.user.name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase(); if (av) av.textContent = n;
   }
 
-  // قايمة ⋯ لكل عميل في الجدول
+  // قايمة ⋯ لكل ممول في الجدول
   function clientMenu(anchor, c) {
     document.querySelectorAll('.row-menu').forEach((m) => m.remove());
     const items = [];
