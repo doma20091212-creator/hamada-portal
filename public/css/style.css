@@ -776,7 +776,7 @@ button.tag{border:0;cursor:pointer;font-family:inherit}
   .fr-who{flex-direction:row!important}.fr-head{flex-wrap:nowrap!important;padding:22px 30px!important}.fr-head .ref{margin-inline-start:auto!important;text-align:left!important}.fr-body{padding:20px 30px 26px!important}
 }
 
-/* ═══ صفحة العميل (التصميم الجديد): شريط كحلي، كروت أرقام، فولدرات كروت، إرسال في نافذة، محادثة عائمة ═══ */
+/* ═══ صفحة الممول (التصميم الجديد): شريط كحلي، كروت أرقام، فولدرات كروت، إرسال في نافذة، محادثة عائمة ═══ */
 .cli-main{max-width:none;padding:22px clamp(14px,2vw,32px) 90px;gap:18px}
 .cli-top{background:linear-gradient(90deg,var(--navy-ink),var(--navy));border-bottom:3px solid var(--gold);padding:11px clamp(14px,2vw,32px);box-shadow:0 10px 30px -22px rgba(6,16,32,.6)}
 .cli-logo{height:46px}
@@ -935,7 +935,7 @@ body.no-scroll{overflow:hidden}
 /* The menu scrolls inside the sidebar once it is taller than the screen. */
 .side-nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
 
-/* ═══ تفاصيل الممول في لوحة المكتب («فتح الملف») بنفس ستايل صفحة العميل ═══ */
+/* ═══ تفاصيل الممول في لوحة المكتب («فتح الملف») بنفس ستايل صفحة الممول ═══ */
 .modal.fm-modal{max-width:min(1240px,96vw);padding:22px 26px}
 .fm-head{display:flex;align-items:center;gap:14px;padding-block-end:14px;margin-block-end:14px;border-bottom:1px solid var(--line-soft)}
 .fm-av{width:52px;height:52px;border-radius:14px;background:linear-gradient(160deg,var(--navy-line),var(--navy-ink));color:var(--gold-soft);display:grid;place-items:center;font-weight:800;font-size:16px;flex:none}
@@ -999,7 +999,7 @@ body.no-scroll{overflow:hidden}
 @media (max-width:720px){.fm-tools .fm-search{flex-basis:100%}.modal.fm-modal{padding:16px}}
 .fm-sheet-head h3,.fm-modal .files-sub h3{text-transform:none;letter-spacing:0}
 
-/* ═══ لوحة المكتب بنفس الستايل الجديد: شريط علوي، كروت أرقام، كارت تحكم، جدول العملاء ═══ */
+/* ═══ لوحة المكتب بنفس الستايل الجديد: شريط علوي، كروت أرقام، كارت تحكم، جدول الممولين ═══ */
 .topbar{padding:12px 28px;box-shadow:0 1px 0 var(--line),0 10px 30px -26px rgba(10,24,48,.35)}
 .top-section{display:block;color:var(--muted);font-weight:700;font-size:12px;line-height:1.2}
 .top-section:empty{display:none}

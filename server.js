@@ -2268,7 +2268,7 @@ const FR_MAX_CLIENTS = 60, FR_RECENT = 15, FR_YEARS = 4;
 // اسم المستند في «تواريخ الانتهاء» بيتكتب بأشكال مختلفة (عقد الإيجار / عقود الإيجار)، فبنقارن بأول حروف آخر كلمة
 const docRoot = (s) => { const w = foldText(s).split(' ').filter(Boolean); return (w[w.length - 1] || '').replace(/^ال/, '').slice(0, 4); };
 
-// canSee (اختياري): لما العميل نفسه بيشوف تقريره، بنحسب بس الملفات اللي مسموح له يشوفها
+// canSee (اختياري): لما الممول نفسه بيشوف تقريره، بنحسب بس الملفات اللي مسموح له يشوفها
 async function clientFileReport(c, layout, from, to, canSee = null) {
   const folders = await db.all(`SELECT id, parent_id, name, staff_only FROM folders WHERE client_id=$1`, [c.id]);
   const byId = new Map(folders.map((f) => [f.id, f]));
@@ -2366,7 +2366,7 @@ app.get('/api/admin/file-report', requireAdmin, async (req, res) => {
   res.json({ from, to, today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date()), group: clientId > 0 ? null : (clients[0].group_name || ''), clients: out });
 });
 
-// تقارير العميل في صفحته: نفس تقرير ملف الممول، لكن لحسابه هو بس (req.user من الجلسة، مفيش أي id من الطلب)
+// تقارير الممول في صفحته: نفس تقرير ملف الممول، لكن لحسابه هو بس (req.user من الجلسة، مفيش أي id من الطلب)
 app.get('/api/me/report', requireClient, async (req, res) => {
   const me = req.user;
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
